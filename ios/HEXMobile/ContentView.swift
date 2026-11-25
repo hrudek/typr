@@ -402,6 +402,7 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                TyprSettingsLink()
             }
 
             SettingsCard {
