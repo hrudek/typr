@@ -155,6 +155,7 @@ final class HexKeyControl: UIControl {
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
+        TyprKeycaps.begin(inStrip ? nil : palette); defer { TyprKeycaps.end() }
         let cap = keycapFrame == .zero ? bounds : keycapFrame
         // In the strip the mark sits on the suggestions' line, as tall as fits evenly around it
         // there (27 pt, the height of iOS's globe and dictation glyphs below the keyboard, or less
