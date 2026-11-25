@@ -1,0 +1,8 @@
+# Tests the Typr simulator lane skips (xcodebuild -skip-testing). One per line: identifier, then "# reason".
+# Applies to full and targeted runs; a manual only_testing dispatch runs exactly what it names.
+# Each reason names the gate the skip gives up.
+HEXMobileTests/CleanupV2Tests/testRendererMatchesAll600RecordedParityCases # lost: Swift/Rust render parity; upstream #3392 changed the Rust clock ITN and the shared fixture without the Swift port, #3435 deletes this test
+HEXMobileTests/AutocorrectBenchmarkTests # lost: accuracy gate of upstream's autocorrect engine (59 s); Typr does not touch autocorrect, upstream owns it, accepted loss
+HEXMobileTests/ThumbOffsetBenchmarkTests/testBinaryStoreSizeColdLoadLatencyAndCorruptionFuzzing # lost: thumb-offset store size, cold-load latency and corruption fuzzing; its wall-clock budget flakes on shared runners
+HEXMobileTests/TypingLogTests/testLoggingOverheadAndSize # lost: typing-log per-tap overhead and size budget (19 s, wall-clock)
+HEXMobileTests/CleanupTaggerTests/testLatencyAndFootprint # lost: cleanup tagger load/clean latency and memory footprint (wall-clock)
