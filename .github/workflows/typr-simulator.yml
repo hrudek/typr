@@ -74,6 +74,7 @@ jobs:
             .github/typr
             tests/fixtures/vocabulary
             tests/fixtures/hex-words
+            src/dictation/cleanup/v2/fixtures
           persist-credentials: false
       - name: Select and verify Xcode
         env:

@@ -4,7 +4,7 @@ set -euo pipefail
 mode=$3
 case "$mode" in app|test) ;; *) echo "Unknown fingerprint mode: $mode" >&2; exit 1 ;; esac
 overlay=(.github/typr/app.json .github/typr/overlay.py .github/typr/rebrand.py .github/typr/wordmark.py .github/typr/wordmark .github/typr/mark.py .github/typr/mark .github/typr/prepare.sh .github/typr/AppIcon.icon)
-test_only=(tests/fixtures/vocabulary/audio tests/fixtures/hex-words)
+test_only=(tests/fixtures/vocabulary/audio tests/fixtures/hex-words src/dictation/cleanup/v2/fixtures)
 paths=(ios "${overlay[@]}" "${test_only[@]}")
 git -C "$1" ls-tree -rz "$2" -- "${paths[@]}" \
   | while IFS= read -r -d '' entry; do
@@ -15,7 +15,7 @@ git -C "$1" ls-tree -rz "$2" -- "${paths[@]}" \
         ios/scripts/*) continue ;;
       esac
       if [[ "$mode" == app ]]; then
-        case "$path" in ios/HEXMobileTests/*|tests/*) continue ;; esac
+        case "$path" in ios/HEXMobileTests/*|tests/*|src/dictation/cleanup/v2/fixtures/*) continue ;; esac
       fi
       printf '%s\0' "$entry"
     done \
