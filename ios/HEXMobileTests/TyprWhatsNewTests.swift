@@ -139,4 +139,10 @@ final class TyprWhatsNewTests: XCTestCase {
         XCTAssertEqual(recordedBuild, "9.1.0 (3)")
         XCTAssertNil(due(nil, build: bumped, changelog: changelog))
     }
+
+    func testHexHeaderSeparatesHexsOwnListOnly() throws {
+        let hexList = try XCTUnwrap(WhatsNew.releases.first { !$0.items.isEmpty })
+        XCTAssertEqual(TyprWhatsNew.hexHeader(for: hexList), "Neu in Hex · Version \(hexList.version)")
+        XCTAssertNil(TyprWhatsNew.hexHeader(for: WhatsNewRelease(version: TyprWhatsNew.buildOnlyVersion, items: [])))
+    }
 }
