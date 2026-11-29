@@ -50,6 +50,8 @@ class Changelog(unittest.TestCase):
                     days=1)
         self.commit('refactor(ios): split the keyboard view (#2851)', {'ios/HEXShared/c.swift': 'c\n'},
                     days=1)
+        self.commit('chore(ios): bump the build number (#2852)', {'ios/HEXMobile/a.swift': '2\n'}, days=1)
+        self.commit('test(ios): cover the sheet (#2853)', {'ios/HEXMobile/s.swift': 's\n'}, days=1)
         self.git('branch', 'upstream')
         self.git('switch', '-q', '-c', 'dev')
         self.commit('ci(typr): build\n\n- fix(typr): sync push\n\nPRs: #2, #4\n\nTypr-Feature: ci',

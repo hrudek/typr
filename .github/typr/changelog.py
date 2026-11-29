@@ -13,8 +13,8 @@ commit, which names every CI PR, so they can't tell which PR changed the app and
 Section "typr": Typr PRs (GH_BIN, repo GH_REPO, merged into dev) named in the Typr commits
 and not in the previous record, where a commit naming the PR changes an app build input,
 without refactor/ci/test/docs/chore/build/style titles. Section "hex": upstream commits since
-the previous record's upstream base that change an app build input, without refactor
-subjects. Without a record both look back WINDOW_DAYS. Claude (CLAUDE_BIN, JSON only)
+the previous record's upstream base that change an app build input, without subjects of
+those types. Without a record both look back WINDOW_DAYS. Claude (CLAUDE_BIN, JSON only)
 rewrites the titles as short German bullets; any AI problem keeps the plain titles. Writes
 <out-dir>/TyprChangelog.json (only when an item exists) and <out-dir>/record.json.
 """
@@ -36,7 +36,6 @@ MAX_ITEMS = 30
 SHA = re.compile(r'^[0-9a-f]{40}$')
 TYPE = re.compile(r'^(feat|fix|perf|refactor|revert|ci|test|docs|chore|build|style)(\([^)]*\))?!?: ')
 HIDDEN_TYPES = {'refactor', 'ci', 'test', 'docs', 'chore', 'build', 'style'}
-HIDDEN_HEX_TYPES = {'refactor'}
 TRAILING_PRS = re.compile(r'(\s*\(#\d+\))+$')
 UPSTREAM_PR = re.compile(r'\(#(\d{1,6})\)')
 SCHEMA = {
@@ -88,7 +87,7 @@ def hex_items(base, previous, since):
     items = []
     for entry in sync_group.git(*args).split('\x1e')[1:]:
         subject, *paths = [line for line in entry.split('\n') if line]
-        if hidden(subject, HIDDEN_HEX_TYPES) or not any(is_app_input(p) for p in paths):
+        if hidden(subject, HIDDEN_TYPES) or not any(is_app_input(p) for p in paths):
             continue
         prs = UPSTREAM_PR.findall(subject)
         item = {'title': plain_title(subject)}
