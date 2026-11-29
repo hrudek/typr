@@ -81,47 +81,78 @@ enum TyprWhatsNew {
     static func markSeen(build: String = TyprWhatsNew.installedBuild, defaults: UserDefaults) {
         defaults.set(build, forKey: lastSeenBuildKey)
     }
+
+    /// The header between this build's changelog and Hex's own list; nil when Hex has no items.
+    static func hexHeader(for release: WhatsNewRelease) -> String? {
+        release.items.isEmpty ? nil : "Neu in Hex · Version \(release.version)"
+    }
 }
 
-/// "Dieser Build" at the top of Hex's What's new, under the title: the bundled changelog's sections.
+/// "Dieser Build" at the top of Hex's What's new, under the title: the bundled changelog's
+/// sections on a card, then a divider and a header over Hex's own list when it has items.
 struct TyprWhatsNewBuildSection: View {
     let release: WhatsNewRelease
 
     var body: some View {
         if let changelog = TyprWhatsNew.changelog {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(verbatim: "Dieser Build")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(HexTheme.textBase)
-                    .accessibilityAddTraits(.isHeader)
-                Text(verbatim: TyprWhatsNew.installedBuild)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(HexTheme.textMuted)
-                    .padding(.top, -12)
-                ForEach(changelog.sections, id: \.id) { section in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: section.title)
+            VStack(alignment: .leading, spacing: 0) {
+                card(changelog)
+                if let header = TyprWhatsNew.hexHeader(for: release) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Rectangle()
+                            .fill(HexTheme.borderStrong)
+                            .frame(height: 1)
+                        Text(verbatim: header)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(HexTheme.textMuted)
-                        ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(verbatim: "•")
-                                Text(verbatim: item.text)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: 0)
-                                if let ref = item.ref {
-                                    Text(verbatim: ref)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(HexTheme.textMuted)
-                                }
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .padding(.top, 32)
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+    }
+
+    private func card(_ changelog: TyprChangelog) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(verbatim: "Dieser Build")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(HexTheme.textBase)
+                .accessibilityAddTraits(.isHeader)
+            Text(verbatim: TyprWhatsNew.installedBuild)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(HexTheme.textMuted)
+                .padding(.top, -12)
+            ForEach(changelog.sections, id: \.id) { section in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: section.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(HexTheme.textMuted)
+                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(verbatim: "•")
+                            Text(verbatim: item.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            if let ref = item.ref {
+                                Text(verbatim: ref)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(HexTheme.textMuted)
                             }
-                            .font(.system(size: 15))
-                            .foregroundStyle(HexTheme.textBase)
                         }
+                        .font(.system(size: 15))
+                        .foregroundStyle(HexTheme.textBase)
                     }
                 }
             }
-            .padding(.bottom, release.items.isEmpty ? 0 : 36)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HexTheme.layer01, in: RoundedRectangle(cornerRadius: HexTheme.cardRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: HexTheme.cardRadius, style: .continuous)
+                .strokeBorder(HexTheme.borderWeak, lineWidth: 1)
         }
     }
 }

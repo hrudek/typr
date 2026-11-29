@@ -48,6 +48,10 @@ class Changelog(unittest.TestCase):
                     days=2)
         self.commit('Rewrite: retry a model (#2849) (#2850)', {'ios/HEXShared/b.swift': 'b\n'},
                     days=1)
+        self.commit('refactor(ios): split the keyboard view (#2851)', {'ios/HEXShared/c.swift': 'c\n'},
+                    days=1)
+        self.commit('chore(ios): bump the build number (#2852)', {'ios/HEXMobile/a.swift': '2\n'}, days=1)
+        self.commit('test(ios): cover the sheet (#2853)', {'ios/HEXMobile/s.swift': 's\n'}, days=1)
         self.git('branch', 'upstream')
         self.git('switch', '-q', '-c', 'dev')
         self.commit('ci(typr): build\n\n- fix(typr): sync push\n\nPRs: #2, #4\n\nTypr-Feature: ci',
@@ -169,6 +173,25 @@ class Changelog(unittest.TestCase):
                 changelog = self.run_changelog(reply)
                 self.assertEqual(self.items(changelog)['typr'], [('#9', 'draw the Mechanical design on the number pad')])
                 self.assertIn('AI summary failed', self.stderr)
+
+    def test_only_prs_that_change_the_app_show(self):
+        self.commit('feat(typr): show the Typr app icon as the T3 Code project icon (#31)',
+                    {'t3.json': '{}\n'})
+        self.commit('refactor(typr): split the What\'s new view (#32)',
+                    {'ios/HEXMobile/Typr/View.swift': 'v\n'})
+        self.commit('feat(typr): new app icon (#33)', {'.github/typr/AppIcon.icon/icon.json': '{}\n'})
+        self.commit('feat(typr): Typr key label (#35)', {'ios/HEXShared/Typr/Key.swift': 'k\n'})
+        self.commit('feat(typr): describe the keyboard (#34)', {'ios/HEXMobile/Typr/README.md': 'r\n'})
+        self.write_prs([(31, 'feat(typr): show the Typr app icon as the T3 Code project icon', 1),
+                        (32, "refactor(typr): split the What's new view", 1),
+                        (33, 'feat(typr): new app icon', 1),
+                        (34, 'feat(typr): describe the keyboard', 1),
+                        (35, 'feat(typr): Typr key label', 1)])
+        self.record(self.git('rev-parse', 'upstream'), [1, 2, 4, 5, 9])
+        changelog = self.run_changelog(claude=False)
+        self.assertEqual(self.items(changelog), {'typr': [('#35', 'Typr key label')]})
+        self.assertEqual(json.loads((self.out / 'record.json').read_text())['prs'],
+                         [1, 2, 4, 5, 9, 31, 32, 33, 34, 35])
 
 
 def job(name):
