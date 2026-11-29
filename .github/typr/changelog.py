@@ -6,13 +6,17 @@ Usage: changelog.py <head> <upstream> <build> <previous-record> <out-dir>
 <upstream> is upstream Hex's dev; the build's upstream base is merge-base(<head>, <upstream>).
 <previous-record> is the record.json of the last uploaded build ({"upstream": sha, "prs": [...]});
 a missing or invalid file, or one whose upstream base is not an ancestor, counts as none.
+Both sections list only changes to the iOS app's build inputs under ios/, as fingerprint.sh's
+app mode counts them (no docs, scripts or tests). Typr's overlay files (.github/typr/overlay.py,
+app.json, AppIcon.icon, ...) are app inputs too but always land in the squashed CI group
+commit, which names every CI PR, so they can't tell which PR changed the app and don't count.
 Section "typr": Typr PRs (GH_BIN, repo GH_REPO, merged into dev) named in the Typr commits
-and not in the previous record, without ci/test/docs/chore/build/style titles or PRs whose
-commits change only CI files (.github/**, AGENTS.md). Section "hex": upstream commits since
-the previous record's upstream base that change the iOS app's build inputs. Without a record
-both look back WINDOW_DAYS. Claude (CLAUDE_BIN, JSON only) rewrites the titles as short
-German bullets; any AI problem keeps the plain titles. Writes <out-dir>/TyprChangelog.json
-(only when an item exists) and <out-dir>/record.json.
+and not in the previous record, where a commit naming the PR changes an app build input,
+without refactor/ci/test/docs/chore/build/style titles. Section "hex": upstream commits since
+the previous record's upstream base that change an app build input, without refactor
+subjects. Without a record both look back WINDOW_DAYS. Claude (CLAUDE_BIN, JSON only)
+rewrites the titles as short German bullets; any AI problem keeps the plain titles. Writes
+<out-dir>/TyprChangelog.json (only when an item exists) and <out-dir>/record.json.
 """
 from datetime import datetime, timedelta, timezone
 import importlib.util
@@ -31,7 +35,8 @@ WINDOW_DAYS = 7
 MAX_ITEMS = 30
 SHA = re.compile(r'^[0-9a-f]{40}$')
 TYPE = re.compile(r'^(feat|fix|perf|refactor|revert|ci|test|docs|chore|build|style)(\([^)]*\))?!?: ')
-HIDDEN_TYPES = {'ci', 'test', 'docs', 'chore', 'build', 'style'}
+HIDDEN_TYPES = {'refactor', 'ci', 'test', 'docs', 'chore', 'build', 'style'}
+HIDDEN_HEX_TYPES = {'refactor'}
 TRAILING_PRS = re.compile(r'(\s*\(#\d+\))+$')
 UPSTREAM_PR = re.compile(r'\(#(\d{1,6})\)')
 SCHEMA = {
@@ -67,6 +72,11 @@ def previous_record(path, base):
     return record if ancestor else None
 
 
+def hidden(title, types):
+    found = TYPE.match(title)
+    return bool(found) and found.group(1) in types
+
+
 def plain_title(subject, limit=120):
     title = TRAILING_PRS.sub('', TYPE.sub('', ' '.join(subject.split()), count=1)).strip()
     return title if len(title) <= limit else title[:limit - 1].rsplit(' ', 1)[0] + '…'
@@ -78,7 +88,7 @@ def hex_items(base, previous, since):
     items = []
     for entry in sync_group.git(*args).split('\x1e')[1:]:
         subject, *paths = [line for line in entry.split('\n') if line]
-        if not any(is_app_input(p) for p in paths):
+        if hidden(subject, HIDDEN_HEX_TYPES) or not any(is_app_input(p) for p in paths):
             continue
         prs = UPSTREAM_PR.findall(subject)
         item = {'title': plain_title(subject)}
@@ -89,10 +99,10 @@ def hex_items(base, previous, since):
 
 
 def typr_prs(base, head):
-    """{PR number: whether a commit naming it changes more than CI} for the Typr commits."""
+    """{PR number: whether a commit naming it changes an app build input} for the Typr commits."""
     prs = {}
     for commit in sync_group.commits(base, head):
-        app = not all(sync_group.is_ci(p) for p in commit.paths)
+        app = any(is_app_input(p) for p in commit.paths)
         for n in commit.prs:
             prs[n] = prs.get(n, False) or app
     return prs
@@ -112,10 +122,7 @@ def typr_items(prs, previous, since):
     items = []
     for n in sorted(prs, reverse=True):
         pr = merged.get(n)
-        if not pr or n in seen or not prs[n]:
-            continue
-        found = TYPE.match(pr['title'])
-        if found and found.group(1) in HIDDEN_TYPES:
+        if not pr or n in seen or not prs[n] or hidden(pr['title'], HIDDEN_TYPES):
             continue
         if not previous and datetime.fromisoformat(pr['mergedAt'].replace('Z', '+00:00')) < since:
             continue
