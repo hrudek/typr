@@ -746,6 +746,7 @@ final class FullKeyboardView: UIView {
         plane.frame = content
         callout.frame = content
         accentCallout.frame = content
+        TyprWideSplitSuggestions.shrinksWords = TyprWideSplitSuggestions.widens(layout)
         stripView.frame = layout.stripFrame.offsetBy(dx: 0, dy: lift)
         selectionStrip.frame = stripView.frame
         stripView.slotFrames = layout.stripSlotFrames.map { $0.offsetBy(dx: -layout.stripFrame.minX, dy: -layout.stripFrame.minY) }
