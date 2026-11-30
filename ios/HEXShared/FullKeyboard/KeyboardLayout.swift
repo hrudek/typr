@@ -794,11 +794,11 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         if let split {
             if hexOnLeading {
                 // Over the left half with the Hex key, for the left thumb, mirroring the right.
-                let maxX = split.leftEdge + SplitGeometry.stripLead
+                let maxX = TyprWideSplitSuggestions.leftBarMaxX(split: split, barMinX: full.minX)
                 full = CGRect(x: full.minX, y: full.minY, width: maxX - full.minX, height: full.height)
             } else {
                 // Over the right half, where Apple's split keyboard puts its predictions.
-                let minX = split.rightEdge - SplitGeometry.stripLead
+                let minX = TyprWideSplitSuggestions.rightBarMinX(split: split, barMaxX: full.maxX)
                 full = CGRect(x: minX, y: full.minY, width: full.maxX - minX, height: full.height)
             }
         }

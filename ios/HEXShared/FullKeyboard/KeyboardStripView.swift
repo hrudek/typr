@@ -846,7 +846,7 @@ final class KeyboardStripView: UIView {
                 }
                 return Word(text: text, font: font, origin: origin, width: size.width, box: nil, glyphs: glyphs)
             }
-            let small = UIFont.systemFont(ofSize: 15, weight: .regular)
+            let small = TyprWideSplitSuggestions.smallFont(for: text, fitting: maxTextW)
             let smallSize = (text as NSString).size(withAttributes: [.font: small])
             let width = min(maxTextW, smallSize.width)
             let origin = CGPoint(x: textMidX - width / 2, y: midY - smallSize.height / 2)
