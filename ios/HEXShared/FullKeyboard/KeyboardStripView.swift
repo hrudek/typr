@@ -817,7 +817,7 @@ final class KeyboardStripView: UIView {
             label.font = primaryFont
             var measured = label.sizeThatFits(CGSize(width: .greatestFiniteMagnitude, height: bounds.height))
             if suggestion.kind != .emoji, measured.width > maxTextW {
-                label.font = Self.smallWordFont
+                label.font = TyprWideSplitSuggestions.smallFont(for: suggestion.displayText, fitting: maxTextW)
                 measured = label.sizeThatFits(CGSize(width: .greatestFiniteMagnitude, height: bounds.height))
             }
             let wordW = min(maxTextW, ceil(measured.width))
