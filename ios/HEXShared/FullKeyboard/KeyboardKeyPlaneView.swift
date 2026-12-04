@@ -21,6 +21,8 @@ final class KeyboardKeyPlaneView: UIView {
     var spaceLabel: String? { didSet { if spaceLabel != oldValue { setNeedsDisplay() } } }
     /// A key just let go whose pop-up is still up: drawn held a moment longer, with it.
     var lingeringKind: KeyKind? { didSet { if lingeringKind != oldValue { setNeedsDisplay() } } }
+    /// Typr: the Typr key is held down, drawn on the keycap it shares with space (`TyprJoinedSpaceKey`).
+    var typrKeyPressed = false { didSet { if typrKeyPressed != oldValue { setNeedsDisplay() } } }
     /// Called on every key going down, for clicks and haptics.
     var onKeyDown: ((KeyKind) -> Void)?
     /// Called when long-press accents open.
@@ -162,7 +164,9 @@ final class KeyboardKeyPlaneView: UIView {
             case .space:
                 // Apple's space bar unshades as it becomes the trackpad.
                 let fill = pressed.contains(.space) && !hideGlyphs ? palette.spaceHeldFill : palette.keyFill
-                context.fillKeycap(frame, fill: fill, shadow: palette.keyShadow, radius: radius)
+                if !drawTyprJoinedSpace(key, held: pressed.contains(.space) && !hideGlyphs, in: context) {
+                    context.fillKeycap(frame, fill: fill, shadow: palette.keyShadow, radius: radius)
+                }
                 guard showGlyphs(), let spaceLabel else { continue }
                 drawText(
                     spaceLabel,
