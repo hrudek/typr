@@ -43,8 +43,17 @@ final class HexKeyControl: UIControl {
     /// Typr: whether the swipe can switch now (Full Access); otherwise upstream's gesture gets the move.
     var typrSwipeEnabled: () -> Bool = { false }
     /// Typr: shares a keycap with space (`TyprJoinedSpaceKey`), which the key plane draws; a tap types a space.
-    var typrJoinsSpace = false { didSet { if typrJoinsSpace != oldValue { setNeedsDisplay() } } }
+    var typrJoinsSpace = false {
+        didSet {
+            guard typrJoinsSpace != oldValue else { return }
+            setNeedsDisplay()
+            if !typrJoinsSpace { onTyprHighlight?(false) }
+        }
+    }
+    /// Typr: a joined key went down (the space bar's click), with `onPress` held back until a hold.
+    var onTyprKeyDown: (() -> Void)?
     var onTyprSpaceTap: (() -> Void)?
+    private var typrPress = TyprDeferredPress()
     var onTyprHighlight: ((Bool) -> Void)?
     private var holdWork: DispatchWorkItem?
 
@@ -91,7 +100,8 @@ final class HexKeyControl: UIControl {
         let work = DispatchWorkItem { [weak self] in self?.holdElapsed() }
         holdWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + HexKeyGesture.holdDuration, execute: work)
-        onPress?(Date().timeIntervalSince1970 - max(0, ProcessInfo.processInfo.systemUptime - touch.timestamp))
+        let pressedAt = Date().timeIntervalSince1970 - max(0, ProcessInfo.processInfo.systemUptime - touch.timestamp)
+        if let at = typrPress.touchDown(at: pressedAt, joinsSpace: typrJoinsSpace) { onPress?(at) } else { onTyprKeyDown?() }
         return true
     }
 
@@ -130,7 +140,6 @@ final class HexKeyControl: UIControl {
         isHighlighted = false
         let output = gesture.touchUp()
         if TyprJoinedSpaceKey.tapTypesSpace(output, joinsSpace: typrJoinsSpace) {
-            onPressAbandoned?()
             onTyprSpaceTap?()
             return
         }
@@ -158,6 +167,7 @@ final class HexKeyControl: UIControl {
         holdWork = nil
         guard gesture.holdElapsed() == .hold else { return }
         isHighlighted = false
+        if let at = typrPress.holdFired() { onPress?(at) }
         onHold?()
     }
 

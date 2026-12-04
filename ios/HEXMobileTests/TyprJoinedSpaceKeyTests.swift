@@ -281,4 +281,40 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         TyprJoinedSpaceKey.typeSpace(with: keyboard, enabled: false)
         XCTAssertEqual(target.text, "")
     }
+
+    // MARK: - No microphone on a tap
+
+    /// Drives `HexKeyControl`'s order: touch-down, then the hold timer or the lift. Returns the
+    /// press times reported to `onPress` (which arms dictation and its microphone).
+    private func pressesReported(joinsSpace: Bool, holds: Bool) -> [TimeInterval] {
+        var gesture = HexKeyGesture()
+        var press = TyprDeferredPress()
+        var reported: [TimeInterval] = []
+        gesture.touchDown(at: .zero)
+        if let at = press.touchDown(at: 42, joinsSpace: joinsSpace) { reported.append(at) }
+        if holds, gesture.holdElapsed() == .hold, let at = press.holdFired() { reported.append(at) }
+        _ = gesture.touchUp()
+        if gesture.holdElapsed() == .hold, let at = press.holdFired() { reported.append(at) }
+        return reported
+    }
+
+    func testQuickJoinedTapNeverReportsThePress() {
+        XCTAssertEqual(pressesReported(joinsSpace: true, holds: false), [], "no arm, no microphone for a space")
+    }
+
+    func testJoinedHoldReportsThePressOnceWithItsTouchDownTime() {
+        XCTAssertEqual(pressesReported(joinsSpace: true, holds: true), [42])
+    }
+
+    func testApartThePressIsReportedAtTouchDownAsUpstream() {
+        XCTAssertEqual(pressesReported(joinsSpace: false, holds: false), [42])
+        XCTAssertEqual(pressesReported(joinsSpace: false, holds: true), [42], "not again when the hold fires")
+    }
+
+    func testAHeldBackPressIsDroppedByTheNextTouchDown() {
+        var press = TyprDeferredPress()
+        XCTAssertNil(press.touchDown(at: 1, joinsSpace: true))
+        XCTAssertEqual(press.touchDown(at: 2, joinsSpace: false), 2)
+        XCTAssertNil(press.holdFired())
+    }
 }

@@ -257,9 +257,9 @@ final class FullKeyboardView: UIView {
         }
         hexKey.typrSwipeEnabled = { [weak self] in self?.model.hasFullAccess == true }
         hexKey.onTyprSwipeDown = { TyprKeyboardModeToggle.shared.switchToMinimal() }
+        hexKey.onTyprKeyDown = { [weak self] in self?.keyFeedback() }
         hexKey.onTyprSpaceTap = { [weak self] in
             guard let self else { return }
-            self.keyFeedback()
             TyprJoinedSpaceKey.typeSpace(with: self.engine)
         }
         hexKey.onTyprHighlight = { [weak self] in self?.plane.typrKeyPressed = $0 }

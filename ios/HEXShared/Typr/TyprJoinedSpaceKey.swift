@@ -216,3 +216,23 @@ extension KeyboardKeyPlaneView {
         return true
     }
 }
+
+/// Typr: when a joined key's press reaches the host (`HexKeyControl.onPress`, which arms
+/// in-keyboard dictation and opens the microphone). Upstream reports it at touch-down; on a key
+/// joined to space it waits for the hold, so a quick tap (a space) never touches the audio
+/// session: no microphone indicator, no paused music.
+nonisolated struct TyprDeferredPress: Equatable, Sendable {
+    private var pending: TimeInterval?
+
+    /// The press time to report now, or nil when it is held back for a hold.
+    mutating func touchDown(at time: TimeInterval, joinsSpace: Bool) -> TimeInterval? {
+        pending = joinsSpace ? time : nil
+        return joinsSpace ? nil : time
+    }
+
+    /// The hold fired: the held-back press (its touch-down time), once.
+    mutating func holdFired() -> TimeInterval? {
+        defer { pending = nil }
+        return pending
+    }
+}
