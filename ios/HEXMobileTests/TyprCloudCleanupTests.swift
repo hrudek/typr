@@ -236,4 +236,84 @@ final class TyprCloudCleanupTests: XCTestCase {
         settings.provider = .openAI
         XCTAssertEqual(settings.provider, .openAI)
     }
+
+    // MARK: Log
+
+    func testAttemptReportsHowItEnded() async {
+        let text = "please send the report to anna"
+        let applied = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("Please send the report to Anna.")))
+            .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(applied.outcome, .applied)
+        XCTAssertEqual(applied.text, "Please send the report to Anna.")
+
+        let unchanged = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(text)))
+            .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(unchanged.outcome, .unchanged)
+
+        let rejected = await TyprCloudCleaner(send: Self.replying(200, Self.chatReply("Sure, I can send the report to Anna.")))
+            .attempt("can you send the report to anna", provider: .openAI, model: "m", apiKey: "k")
+        XCTAssertEqual(rejected.outcome, .rejected)
+        XCTAssertEqual(rejected.text, "can you send the report to anna")
+        XCTAssertEqual(rejected.reply, "Sure, I can send the report to Anna.")
+
+        let unauthorized = await TyprCloudCleaner(send: Self.replying(401, #"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#))
+            .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(unauthorized.outcome, .failed("HTTP 401: invalid x-api-key"))
+        XCTAssertEqual(unauthorized.text, text)
+
+        let cutOff = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("Please", stop: "max_tokens")))
+            .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(cutOff.outcome, .failed("Reply ended with max_tokens"))
+
+        let reply = Data(Self.anthropicReply("Too late.").utf8)
+        let slow = await TyprCloudCleaner(send: { request in
+            try await Task.sleep(for: .seconds(5))
+            return (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }, budget: .milliseconds(100)).attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(slow.outcome, .timedOut)
+    }
+
+    func testCleanIfEnabledLogsTheCleanup() async throws {
+        let settings = TyprCloudCleanupSettings(defaults: defaults)
+        settings.isEnabled = true
+        settings.setModel("claude-haiku-5-5", for: .anthropic)
+        let log = TyprCloudCleanupLog(url: FileManager.default.temporaryDirectory
+            .appendingPathComponent("typr-cloud-log-\(UUID().uuidString).json"))
+        defer { log.clear() }
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("Please send the report to Anna.")), log: log)
+        let ended = Date().addingTimeInterval(-0.5)
+
+        _ = await cleaner.cleanIfEnabled("please send the report to anna", style: .polished, source: .keyboard,
+                                         since: ended, settings: settings, apiKey: { _ in "k" })
+
+        let entry = try XCTUnwrap(log.entries().first)
+        XCTAssertEqual(entry.source, .keyboard)
+        XCTAssertEqual(entry.model, "claude-haiku-5-5")
+        XCTAssertEqual(entry.heard, "please send the report to anna")
+        XCTAssertEqual(entry.result, "Please send the report to Anna.")
+        XCTAssertEqual(entry.outcome, .applied)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(entry.readyMS), 400)
+    }
+
+    func testLogKeepsTheNewestEntries() {
+        let log = TyprCloudCleanupLog(url: FileManager.default.temporaryDirectory
+            .appendingPathComponent("typr-cloud-log-\(UUID().uuidString).json"))
+        defer { log.clear() }
+        for index in 0..<(TyprCloudCleanupLog.limit + 3) {
+            log.append(TyprCloudCleanupEntry(date: Date(), source: .app, provider: "anthropic", model: "m",
+                                             heard: "\(index)", reply: nil, outcome: .timedOut, readyMS: nil, cloudMS: 4000))
+        }
+        let entries = log.entries()
+        XCTAssertEqual(entries.count, TyprCloudCleanupLog.limit)
+        XCTAssertEqual(entries.first?.heard, "\(TyprCloudCleanupLog.limit + 2)")
+        log.clear()
+        XCTAssertTrue(log.entries().isEmpty)
+    }
+
+    func testWordDiffMarksChangedWords() {
+        let diff = TyprWordDiff.compare("ich treffe dich am dienstag", "Ich treffe dich am Mittwoch.")
+        XCTAssertEqual(diff.before.filter(\.changed).map(\.text), ["ich", "dienstag"])
+        XCTAssertEqual(diff.after.filter(\.changed).map(\.text), ["Ich", "Mittwoch."])
+        XCTAssertEqual(TyprWordDiff.changedCount("a b c", "a b c"), 0)
+    }
 }

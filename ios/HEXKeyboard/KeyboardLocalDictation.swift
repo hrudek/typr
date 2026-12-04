@@ -1067,7 +1067,7 @@ final class KeyboardLocalDictation {
                 let locale = language.identifier
                 // The app's steps (but Apple Intelligence's cleanup), snapshotted at capture start.
                 let pipeline = DictationPipeline(preferences: preferences, language: locale)
-                let steps = await pipeline.run(heard, translationSource: language.locale.language, refine: TyprCloudCleaner.refine(preferences.style))
+                let steps = await pipeline.run(heard, translationSource: language.locale.language, refine: TyprCloudCleaner.refine(preferences.style, since: started))
                 let translated = steps.translated
                 let text = steps.formatted
                 KeyboardProbeLog.shared.write("transcribed in \(String(format: "%.2f", Date().timeIntervalSince(started))) s: \(text.count) chars \(KeyboardProbeLog.memory())")

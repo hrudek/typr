@@ -34,52 +34,126 @@ nonisolated struct TyprCloudCleaner: Sendable {
 
     static let live = TyprCloudCleaner(send: { request in
         try await URLSession.shared.data(for: request)
-    })
+    }, log: .shared)
 
     var send: Send
     var budget: Duration = TyprCloudCleaner.timeBudget
+    /// Where each cleanup is recorded for Settings › Typr › Cloud cleanup; nil records nothing.
+    var log: TyprCloudCleanupLog? = nil
 
     /// nil while cloud cleanup is off, has no API key (as in a keyboard without Full Access),
     /// or the style is Verbatim: the caller's own cleanup runs then. Otherwise the cleaned
-    /// text, or `text` unchanged when the cleanup fails.
+    /// text, or `text` unchanged when the cleanup fails. `since` is when the recording ended,
+    /// for the log's timings.
     func cleanIfEnabled(
         _ text: String,
         style: DictationStyle,
+        source: TyprCloudCleanupEntry.Source = .app,
+        since: Date? = nil,
         settings: TyprCloudCleanupSettings = TyprCloudCleanupSettings(),
         apiKey: @Sendable (TyprCloudProvider) -> String? = TyprCloudKeychain.key(for:)
     ) async -> String? {
         guard settings.isEnabled, style != .verbatim else { return nil }
         let provider = settings.provider
         guard let key = apiKey(provider) else { return nil }
-        return await clean(text, provider: provider, model: settings.model(for: provider), apiKey: key)
+        let model = settings.model(for: provider)
+        let started = Date()
+        let result = await attempt(text, provider: provider, model: model, apiKey: key)
+        if let log, let outcome = result.outcome, !Task.isCancelled {
+            log.append(TyprCloudCleanupEntry(
+                date: started,
+                source: source,
+                provider: provider.rawValue,
+                model: model,
+                heard: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                reply: result.reply,
+                outcome: outcome,
+                readyMS: since.map { Self.milliseconds(from: $0, to: started) },
+                cloudMS: Self.milliseconds(from: started, to: Date())
+            ))
+        }
+        return result.text
     }
 
     /// In-keyboard dictation's `refine` step (`DictationPipeline.run`): the cloud cleanup
-    /// while it is on, else the text as heard.
+    /// while it is on, else the text as heard. `since` is when the recording ended.
     @MainActor
-    static func refine(_ style: DictationStyle) -> (String) async -> String {
-        { text in await live.cleanIfEnabled(text, style: style) ?? text }
+    static func refine(_ style: DictationStyle, since: Date? = nil) -> (String) async -> String {
+        { text in await live.cleanIfEnabled(text, style: style, source: .keyboard, since: since) ?? text }
     }
 
     /// The cleaned text, or `text` unchanged.
     func clean(_ text: String, provider: TyprCloudProvider, model: String, apiKey: String) async -> String {
+        await attempt(text, provider: provider, model: model, apiKey: apiKey).text
+    }
+
+    /// The text to use, the provider's reply when there was one, and how the attempt ended
+    /// (nil when nothing was sent: an empty text or a cancelled dictation).
+    func attempt(
+        _ text: String,
+        provider: TyprCloudProvider,
+        model: String,
+        apiKey: String
+    ) async -> (text: String, reply: String?, outcome: TyprCloudCleanupEntry.Outcome?) {
         let original = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !original.isEmpty, !Task.isCancelled else { return text }
+        guard !original.isEmpty, !Task.isCancelled else { return (text, nil, nil) }
         let request = Self.cleanupRequest(original, provider: provider, model: model, apiKey: apiKey)
         let send = self.send
-        let reply = await Self.within(budget) { () async throws -> String in
-            let (data, response) = try await send(request)
-            guard let output = Self.cleanupOutput(data, response: response, provider: provider) else {
-                throw URLError(.cannotParseResponse)
+        let answer = await Self.within(budget) { () async -> Answer in
+            do {
+                let (data, response) = try await send(request)
+                guard let output = Self.cleanupOutput(data, response: response, provider: provider) else {
+                    return .failed(Self.failureDetail(data, response: response))
+                }
+                return .reply(output)
+            } catch {
+                return .failed(error.localizedDescription)
             }
-            return output
         }
-        guard let reply else { return text }
-        let cleaned = Self.unwrapped(reply)
-        guard TranscriptCleanupGuard.isAcceptable(original: original, cleaned: cleaned) else {
-            return text
+        switch answer {
+        case nil:
+            return (text, nil, .timedOut)
+        case .failed(let detail)?:
+            return (text, nil, .failed(detail))
+        case .reply(let reply)?:
+            let cleaned = Self.unwrapped(reply)
+            guard TranscriptCleanupGuard.isAcceptable(original: original, cleaned: cleaned) else {
+                return (text, cleaned, .rejected)
+            }
+            return (cleaned, cleaned, cleaned == original ? .unchanged : .applied)
         }
-        return cleaned
+    }
+
+    /// What the provider answered within the budget.
+    nonisolated private enum Answer: Sendable {
+        case reply(String)
+        case failed(String)
+    }
+
+    private static func milliseconds(from start: Date, to end: Date) -> Int {
+        max(0, Int((end.timeIntervalSince(start) * 1000).rounded()))
+    }
+
+    /// Why a reply has no usable text: the HTTP status and the provider's error message, or
+    /// how the reply ended.
+    static func failureDetail(_ data: Data, response: URLResponse) -> String {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard isSuccess(response) else {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let message = (json?["error"] as? [String: Any])?["message"] as? String
+                ?? json?["error"] as? String
+                ?? String(data: data.prefix(200), encoding: .utf8)
+                ?? ""
+            return message.isEmpty ? "HTTP \(status)" : "HTTP \(status): \(message)"
+        }
+        if let stop = json?["stop_reason"] as? String {
+            return "Reply ended with \(stop)"
+        }
+        if let choice = (json?["choices"] as? [[String: Any]])?.first,
+           let finish = choice["finish_reason"] as? String {
+            return "Reply ended with \(finish)"
+        }
+        return "Unreadable reply"
     }
 
     /// The models the provider offers for chat, for Settings' model menu.
