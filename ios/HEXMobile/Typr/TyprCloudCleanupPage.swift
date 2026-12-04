@@ -14,6 +14,9 @@ struct TyprCloudCleanupLink: View {
 /// Settings › Typr › Cloud cleanup: the switch, the provider, its API key and model.
 struct TyprCloudCleanupPage: View {
     private let settings = TyprCloudCleanupSettings()
+    private let log = TyprCloudCleanupLog.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var entries: [TyprCloudCleanupEntry] = []
     @State private var isEnabled = TyprCloudCleanupSettings().isEnabled
     @State private var provider = TyprCloudCleanupSettings().provider
     @State private var apiKey = ""
@@ -88,8 +91,19 @@ struct TyprCloudCleanupPage: View {
                 .font(.footnote)
                 .foregroundStyle(HexTheme.textMuted)
                 .padding(.horizontal, 16)
+            TyprCloudCleanupLogSection(entries: entries) {
+                log.clear()
+                entries = []
+            }
         }
-        .onAppear(perform: load)
+        .onAppear {
+            load()
+            entries = log.entries()
+        }
+        // The keyboard's cleanups arrive while Typr is in the background.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { entries = log.entries() }
+        }
         .onChange(of: isEnabled) { _, on in settings.isEnabled = on }
         .onChange(of: provider) { _, provider in
             settings.provider = provider
