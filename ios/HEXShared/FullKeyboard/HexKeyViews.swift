@@ -42,6 +42,19 @@ final class HexKeyControl: UIControl {
     var onTyprSwipeDown: (() -> Void)?
     /// Typr: whether the swipe can switch now (Full Access); otherwise upstream's gesture gets the move.
     var typrSwipeEnabled: () -> Bool = { false }
+    /// Typr: shares a keycap with space (`TyprJoinedSpaceKey`), which the key plane draws; a tap types a space.
+    var typrJoinsSpace = false {
+        didSet {
+            guard typrJoinsSpace != oldValue else { return }
+            setNeedsDisplay()
+            if !typrJoinsSpace { onTyprHighlight?(false) }
+        }
+    }
+    /// Typr: a joined key went down (the space bar's click), with `onPress` held back until a hold.
+    var onTyprKeyDown: (() -> Void)?
+    var onTyprSpaceTap: (() -> Void)?
+    private var typrHold = TyprHoldToTalk()
+    var onTyprHighlight: ((Bool) -> Void)?
     private var holdWork: DispatchWorkItem?
 
     override init(frame: CGRect) {
@@ -65,7 +78,7 @@ final class HexKeyControl: UIControl {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isHighlighted: Bool {
-        didSet { if isHighlighted != oldValue { setNeedsDisplay() } }
+        didSet { if isHighlighted != oldValue { setNeedsDisplay(); if typrJoinsSpace { onTyprHighlight?(isHighlighted) } } }
     }
 
     private func updateAccessibility() {
@@ -87,7 +100,8 @@ final class HexKeyControl: UIControl {
         let work = DispatchWorkItem { [weak self] in self?.holdElapsed() }
         holdWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + HexKeyGesture.holdDuration, execute: work)
-        onPress?(Date().timeIntervalSince1970 - max(0, ProcessInfo.processInfo.systemUptime - touch.timestamp))
+        let pressedAt = Date().timeIntervalSince1970 - max(0, ProcessInfo.processInfo.systemUptime - touch.timestamp)
+        if let at = typrHold.touchDown(pressedAt: pressedAt, joinsSpace: typrJoinsSpace) { onPress?(at) } else { onTyprKeyDown?() }
         return true
     }
 
@@ -124,7 +138,13 @@ final class HexKeyControl: UIControl {
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
         stopTimer()
         isHighlighted = false
-        switch gesture.touchUp() {
+        let output = gesture.touchUp()
+        switch typrHold.release(output, at: ProcessInfo.processInfo.systemUptime) {
+        case .typeSpace: onTyprSpaceTap?(); return
+        case .latch: return
+        case .pushToTalk, nil: break
+        }
+        switch output {
         case .releaseMenu:
             if let touch { onMenuRelease?(touch.location(in: self)) }
         case .tap:
@@ -148,6 +168,7 @@ final class HexKeyControl: UIControl {
         holdWork = nil
         guard gesture.holdElapsed() == .hold else { return }
         isHighlighted = false
+        if let at = typrHold.holdFired(at: ProcessInfo.processInfo.systemUptime) { onPress?(at) }
         onHold?()
     }
 
@@ -165,14 +186,14 @@ final class HexKeyControl: UIControl {
         // where the line leaves less room), and so does its pressed chip.
         let markMidY = inStrip ? (markCenterY ?? cap.midY) : cap.midY
         let room = inStrip ? 2 * min(markMidY - cap.minY, cap.maxY - markMidY) : cap.height
-        if !inStrip {
+        if !inStrip, !typrJoinsSpace {
             context.fillKeycap(
                 cap,
                 fill: isHighlighted ? palette.keyPressedFill : palette.keyFill,
                 shadow: palette.keyShadow,
                 radius: cornerRadius
             )
-        } else if isHighlighted {
+        } else if inStrip, isHighlighted {
             // In the strip the chip is on iOS's glass, not a key: the system's pressed grey.
             palette.systemPressedFill.setFill()
             let chip = CGRect(x: cap.minX, y: markMidY - room / 2, width: cap.width, height: room)
