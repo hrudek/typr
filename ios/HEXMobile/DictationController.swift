@@ -1051,6 +1051,8 @@ final class DictationController {
         _ rawText: String,
         session: ActiveCaptureSession
     ) async -> String {
+        // Typr: cloud cleanup, while on, instead of Apple Intelligence's.
+        if let cloud = await TyprCloudCleaner.live.cleanIfEnabled(rawText, style: session.preferences.style) { return cloud }
         guard session.usesCleanup,
               session.preferences.style != .verbatim,
               !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

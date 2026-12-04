@@ -1,0 +1,239 @@
+import Foundation
+import XCTest
+@testable import HEX
+
+final class TyprCloudCleanupTests: XCTestCase {
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+
+    override func setUp() async throws {
+        suiteName = "TyprCloudCleanupTests-\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    // MARK: Helpers
+
+    private static func replying(_ status: Int, _ json: String) -> TyprCloudCleaner.Send {
+        { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            return (Data(json.utf8), response)
+        }
+    }
+
+    private static func anthropicReply(_ text: String, stop: String = "end_turn") -> String {
+        let body: [String: Any] = [
+            "content": [["type": "text", "text": text]],
+            "stop_reason": stop,
+        ]
+        return String(data: try! JSONSerialization.data(withJSONObject: body), encoding: .utf8)!
+    }
+
+    private static func chatReply(_ text: String, finish: String = "stop") -> String {
+        let body: [String: Any] = [
+            "choices": [["message": ["role": "assistant", "content": text], "finish_reason": finish]],
+        ]
+        return String(data: try! JSONSerialization.data(withJSONObject: body), encoding: .utf8)!
+    }
+
+    private func json(_ request: URLRequest) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+    }
+
+    private func response(_ status: Int) -> URLResponse {
+        HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+    }
+
+    // MARK: Requests
+
+    func testAnthropicRequest() throws {
+        let request = TyprCloudCleaner.cleanupRequest("hello there", provider: .anthropic, model: "claude-haiku-5-5", apiKey: "sk-ant")
+        XCTAssertEqual(request.url?.absoluteString, "https://api.anthropic.com/v1/messages")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "sk-ant")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        let body = try json(request)
+        XCTAssertEqual(body["model"] as? String, "claude-haiku-5-5")
+        XCTAssertEqual(body["system"] as? String, TyprCloudCleaner.instructions)
+        XCTAssertEqual(body["max_tokens"] as? Int, TyprCloudCleaner.maxOutputTokens)
+        XCTAssertNil(body["temperature"])
+        let messages = try XCTUnwrap(body["messages"] as? [[String: String]])
+        XCTAssertEqual(messages, [["role": "user", "content": "<transcript>\nhello there\n</transcript>"]])
+    }
+
+    func testOpenAIRequest() throws {
+        let request = TyprCloudCleaner.cleanupRequest("hello", provider: .openAI, model: "gpt-4.1-mini", apiKey: "sk-oai")
+        XCTAssertEqual(request.url?.absoluteString, "https://api.openai.com/v1/chat/completions")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-oai")
+        XCTAssertNil(request.value(forHTTPHeaderField: "x-api-key"))
+        let body = try json(request)
+        XCTAssertEqual(body["max_completion_tokens"] as? Int, TyprCloudCleaner.maxOutputTokens)
+        XCTAssertNil(body["max_tokens"])
+        XCTAssertEqual(body["temperature"] as? Double, 0.2)
+        let messages = try XCTUnwrap(body["messages"] as? [[String: String]])
+        XCTAssertEqual(messages.map { $0["role"] }, ["system", "user"])
+        XCTAssertEqual(messages.first?["content"], TyprCloudCleaner.instructions)
+
+        XCTAssertNil(body["reasoning_effort"])
+
+        let reasoning = try json(TyprCloudCleaner.cleanupRequest("hello", provider: .openAI, model: "gpt-5-mini", apiKey: "k"))
+        XCTAssertNil(reasoning["temperature"])
+        XCTAssertNil(reasoning["max_tokens"])
+        XCTAssertEqual(reasoning["max_completion_tokens"] as? Int, TyprCloudCleaner.maxOutputTokens)
+        XCTAssertEqual(reasoning["reasoning_effort"] as? String, "low")
+    }
+
+    func testOpenAIReasoningModels() {
+        for model in ["o1", "o3-mini", "o4-mini", "gpt-5", "gpt-5-mini", "gpt-5.1", "gpt-6.1-sol"] {
+            XCTAssertTrue(TyprCloudCleaner.isOpenAIReasoning(model: model), model)
+        }
+        for model in ["gpt-4.1-mini", "gpt-4o", "gpt-5-chat-latest", "chatgpt-4o-latest"] {
+            XCTAssertFalse(TyprCloudCleaner.isOpenAIReasoning(model: model), model)
+        }
+    }
+
+    func testAnthropicThinkingPerModel() throws {
+        let expected: [String: TyprCloudCleaner.AnthropicThinking] = [
+            "claude-haiku-5-5": .disabled,
+            "claude-opus-5-5": .lowEffort,
+            "claude-sonnet-5-5": .lowEffort,
+            "claude-opus-5": .lowEffort,
+            "claude-fable-5-2": .lowEffort,
+            "claude-haiku-4-5": .modelDefault,
+            "claude-sonnet-4-6": .modelDefault,
+            "claude-3-5-haiku-20241022": .modelDefault,
+            "claude-3-7-sonnet-20250219": .modelDefault,
+            "my-proxy-model": .modelDefault,
+        ]
+        for (model, thinking) in expected {
+            XCTAssertEqual(TyprCloudCleaner.anthropicThinking(model: model), thinking, model)
+        }
+
+        let haiku = try json(TyprCloudCleaner.cleanupRequest("hi", provider: .anthropic, model: "claude-haiku-5-5", apiKey: "k"))
+        XCTAssertEqual(haiku["thinking"] as? [String: String], ["type": "disabled"])
+        XCTAssertNil(haiku["output_config"])
+        let opus = try json(TyprCloudCleaner.cleanupRequest("hi", provider: .anthropic, model: "claude-opus-5-5", apiKey: "k"))
+        XCTAssertEqual(opus["output_config"] as? [String: String], ["effort": "low"])
+        XCTAssertNil(opus["thinking"])
+        let older = try json(TyprCloudCleaner.cleanupRequest("hi", provider: .anthropic, model: "claude-haiku-4-5", apiKey: "k"))
+        XCTAssertNil(older["thinking"])
+        XCTAssertNil(older["output_config"])
+    }
+
+    func testDeepSeekRequest() throws {
+        let request = TyprCloudCleaner.cleanupRequest("hallo", provider: .deepSeek, model: "deepseek-flash", apiKey: "sk-ds")
+        XCTAssertEqual(request.url?.absoluteString, "https://api.deepseek.com/chat/completions")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-ds")
+        let body = try json(request)
+        XCTAssertEqual(body["max_tokens"] as? Int, TyprCloudCleaner.maxOutputTokens)
+        XCTAssertEqual(body["temperature"] as? Double, 0.2)
+        XCTAssertEqual(body["thinking"] as? [String: String], ["type": "disabled"])
+        XCTAssertNil(body["max_completion_tokens"])
+    }
+
+    func testModelsRequests() {
+        XCTAssertEqual(TyprCloudCleaner.modelsRequest(provider: .anthropic, apiKey: "k").url?.absoluteString,
+                       "https://api.anthropic.com/v1/models?limit=1000")
+        XCTAssertEqual(TyprCloudCleaner.modelsRequest(provider: .openAI, apiKey: "k").url?.absoluteString,
+                       "https://api.openai.com/v1/models")
+        XCTAssertEqual(TyprCloudCleaner.modelsRequest(provider: .deepSeek, apiKey: "k").url?.absoluteString,
+                       "https://api.deepseek.com/models")
+    }
+
+    // MARK: Responses
+
+    func testParsesReplies() {
+        XCTAssertEqual(TyprCloudCleaner.cleanupOutput(Data(Self.anthropicReply("Hi.").utf8), response: response(200), provider: .anthropic), "Hi.")
+        XCTAssertNil(TyprCloudCleaner.cleanupOutput(Data(Self.anthropicReply("Hi", stop: "max_tokens").utf8), response: response(200), provider: .anthropic))
+        XCTAssertNil(TyprCloudCleaner.cleanupOutput(Data(Self.anthropicReply("Hi.").utf8), response: response(401), provider: .anthropic))
+        XCTAssertEqual(TyprCloudCleaner.cleanupOutput(Data(Self.chatReply("Hallo.").utf8), response: response(200), provider: .deepSeek), "Hallo.")
+        XCTAssertNil(TyprCloudCleaner.cleanupOutput(Data(Self.chatReply("Hal", finish: "length").utf8), response: response(200), provider: .openAI))
+        XCTAssertNil(TyprCloudCleaner.cleanupOutput(Data("not json".utf8), response: response(200), provider: .openAI))
+    }
+
+    func testParsesModelLists() throws {
+        let anthropic = #"{"data":[{"id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5","type":"model"}],"has_more":false}"#
+        XCTAssertEqual(try TyprCloudCleaner.parseModels(Data(anthropic.utf8), provider: .anthropic),
+                       [TyprCloudModel(id: "claude-haiku-5-5", name: "Claude Haiku 5.5")])
+        let openAI = #"{"object":"list","data":[{"id":"whisper-1"},{"id":"gpt-4.1-mini"},{"id":"text-embedding-3-small"},{"id":"gpt-4o-mini-tts"},{"id":"gpt-4.1"}]}"#
+        XCTAssertEqual(try TyprCloudCleaner.parseModels(Data(openAI.utf8), provider: .openAI).map(\.id), ["gpt-4.1", "gpt-4.1-mini"])
+        let deepSeek = #"{"object":"list","data":[{"id":"deepseek-flash","object":"model"},{"id":"deepseek-v4-pro","object":"model"}]}"#
+        XCTAssertEqual(try TyprCloudCleaner.parseModels(Data(deepSeek.utf8), provider: .deepSeek).map(\.id), ["deepseek-flash", "deepseek-v4-pro"])
+    }
+
+    // MARK: Cleaning
+
+    func testCleansWithAcceptedReply() async {
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("Please send the report to Anna.")))
+        let cleaned = await cleaner.clean("please send the report to anna", provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(cleaned, "Please send the report to Anna.")
+    }
+
+    func testCleansGermanSelfCorrection() async {
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.chatReply("<transcript>\nIch treffe dich am Mittwoch.\n</transcript>")))
+        let cleaned = await cleaner.clean("ich treffe dich am dienstag nein warte mittwoch", provider: .deepSeek, model: "m", apiKey: "k")
+        XCTAssertEqual(cleaned, "Ich treffe dich am Mittwoch.")
+    }
+
+    func testKeepsTextWhenGuardRejectsReply() async {
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.chatReply("Sure, I can send the report to Anna.")))
+        let text = "can you send the report to anna"
+        let cleaned = await cleaner.clean(text, provider: .openAI, model: "m", apiKey: "k")
+        XCTAssertEqual(cleaned, text)
+    }
+
+    func testKeepsTextOnErrors() async {
+        let text = "please send the report to anna"
+        let failing = TyprCloudCleaner(send: { _ in throw URLError(.notConnectedToInternet) })
+        let failed = await failing.clean(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(failed, text)
+        let unauthorized = TyprCloudCleaner(send: Self.replying(401, #"{"error":{"message":"invalid x-api-key"}}"#))
+        let rejected = await unauthorized.clean(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(rejected, text)
+    }
+
+    func testKeepsTextWhenTheProviderIsTooSlow() async {
+        let reply = Data(Self.anthropicReply("Too late.").utf8)
+        let slow = TyprCloudCleaner(send: { request in
+            try await Task.sleep(for: .seconds(5))
+            return (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }, budget: .milliseconds(100))
+        let cleaned = await slow.clean("too late", provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(cleaned, "too late")
+    }
+
+    func testCleanIfEnabledRunsOnlyWhenOnWithAKey() async {
+        let settings = TyprCloudCleanupSettings(defaults: defaults)
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("Please send the report to Anna.")))
+        let text = "please send the report to anna"
+
+        let off = await cleaner.cleanIfEnabled(text, style: .polished, settings: settings, apiKey: { _ in "k" })
+        XCTAssertNil(off)
+
+        settings.isEnabled = true
+        let noKey = await cleaner.cleanIfEnabled(text, style: .polished, settings: settings, apiKey: { _ in nil })
+        XCTAssertNil(noKey)
+        let verbatim = await cleaner.cleanIfEnabled(text, style: .verbatim, settings: settings, apiKey: { _ in "k" })
+        XCTAssertNil(verbatim)
+        let cleaned = await cleaner.cleanIfEnabled(text, style: .polished, settings: settings, apiKey: { _ in "k" })
+        XCTAssertEqual(cleaned, "Please send the report to Anna.")
+    }
+
+    func testSettingsDefaults() {
+        let settings = TyprCloudCleanupSettings(defaults: defaults)
+        XCTAssertFalse(settings.isEnabled)
+        XCTAssertEqual(settings.provider, .anthropic)
+        XCTAssertEqual(settings.model(for: .deepSeek), "deepseek-flash")
+        settings.setModel("  deepseek-reasoner ", for: .deepSeek)
+        XCTAssertEqual(settings.model(for: .deepSeek), "deepseek-reasoner")
+        settings.setModel("", for: .deepSeek)
+        XCTAssertEqual(settings.model(for: .deepSeek), "deepseek-flash")
+        settings.provider = .openAI
+        XCTAssertEqual(settings.provider, .openAI)
+    }
+}
