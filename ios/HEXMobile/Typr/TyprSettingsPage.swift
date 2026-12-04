@@ -39,6 +39,9 @@ struct TyprSettingsPage: View {
                     isOn: $joinedSpaceKey
                 )
             }
+            SettingsCard {
+                TyprCloudCleanupLink()
+            }
         }
         .onChange(of: mechanicalKeyboard) { _, on in settings.mechanicalKeyboard = on }
         .onChange(of: wideSplitSuggestions) { _, on in settings.wideSplitSuggestions = on }
