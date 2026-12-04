@@ -71,7 +71,8 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
 
     func testTyprKeyElsewhereNeverJoins() {
         for placement in [HexKeyPlacement.stripLeading, .stripTrailing, .leftOfSpace] {
-            for layout in layouts(placement: placement) {
+            // The split keyboard keeps a bottom-row Typr key beside the right half's space bar either way.
+            for layout in layouts(placement: placement) where layout.split == nil || placement.isInStrip {
                 XCTAssertNil(TyprJoinedSpaceKey(layout: layout, enabled: true), "\(placement)")
             }
         }
@@ -180,50 +181,92 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
 
     // MARK: - Gestures
 
-    func testQuickTapTypesASpaceOnlyWhenJoined() {
+    /// One press as `HexKeyControl` runs it: touch-down at uptime 0, the hold timer at
+    /// `holdDuration` when `holdFor` reaches it, the lift at `holdFor`. Returns what the lift does
+    /// and the press times reported to `onPress` (which arms dictation and its microphone).
+    private func press(joinsSpace: Bool, holdFor: TimeInterval?, moveTo point: CGPoint? = nil) -> (HexKeyGesture.Output, TyprHoldToTalk.Release?, [TimeInterval]) {
         var gesture = HexKeyGesture()
-        gesture.touchDown(at: CGPoint(x: 20, y: 20))
+        var hold = TyprHoldToTalk()
+        var reported: [TimeInterval] = []
+        gesture.touchDown(at: .zero)
+        if let at = hold.touchDown(pressedAt: 42, joinsSpace: joinsSpace) { reported.append(at) }
+        if let point { _ = gesture.touchMoved(to: point) }
+        let liftAt = holdFor ?? 0.05
+        if liftAt >= HexKeyGesture.holdDuration, gesture.holdElapsed() == .hold,
+           let at = hold.holdFired(at: HexKeyGesture.holdDuration) {
+            reported.append(at)
+        }
         let output = gesture.touchUp()
-        XCTAssertEqual(output, .tap)
-        XCTAssertTrue(TyprJoinedSpaceKey.tapTypesSpace(output, joinsSpace: true))
-        XCTAssertFalse(TyprJoinedSpaceKey.tapTypesSpace(output, joinsSpace: false), "apart, a tap dictates as upstream's does")
+        if gesture.holdElapsed() == .hold, let at = hold.holdFired(at: liftAt) { reported.append(at) }
+        return (output, hold.release(output, at: liftAt), reported)
     }
 
-    func testHoldStillDictates() {
-        var gesture = HexKeyGesture()
-        gesture.touchDown(at: CGPoint(x: 20, y: 20))
-        let hold = gesture.holdElapsed()
-        XCTAssertEqual(hold, .hold)
-        XCTAssertFalse(TyprJoinedSpaceKey.tapTypesSpace(hold, joinsSpace: true))
-        let release = gesture.touchUp()
-        XCTAssertEqual(release, .release, "letting go finishes push to talk")
-        XCTAssertFalse(TyprJoinedSpaceKey.tapTypesSpace(release, joinsSpace: true))
+    func testQuickJoinedTapTypesASpaceAndNeverArmsTheMicrophone() {
+        let (output, release, reported) = press(joinsSpace: true, holdFor: nil)
+        XCTAssertEqual(output, .tap)
+        XCTAssertEqual(release, .typeSpace)
+        XCTAssertEqual(reported, [], "no onPress, so no arm and no microphone for a space")
+    }
+
+    func testShortJoinedHoldLatchesHandsFree() {
+        let start = HexKeyGesture.holdDuration
+        for liftAt in [start + 0.05, start + TyprHoldToTalk.latchWindow - 0.01] {
+            let (output, release, reported) = press(joinsSpace: true, holdFor: liftAt)
+            XCTAssertEqual(output, .release)
+            XCTAssertEqual(release, .latch, "lifted \(liftAt - start) s after dictation started")
+            XCTAssertEqual(reported, [42], "the held-back press, with its touch-down time, once the hold fires")
+        }
+    }
+
+    func testLongJoinedHoldIsPushToTalk() {
+        let start = HexKeyGesture.holdDuration
+        for liftAt in [start + TyprHoldToTalk.latchWindow + 0.01, start + 5] {
+            let (output, release, reported) = press(joinsSpace: true, holdFor: liftAt)
+            XCTAssertEqual(output, .release)
+            XCTAssertEqual(release, .pushToTalk)
+            XCTAssertEqual(reported, [42])
+        }
+        XCTAssertEqual(TyprHoldToTalk.latchWindow, 1.0)
+    }
+
+    func testApartEverythingIsUpstreams() {
+        for holdFor: TimeInterval? in [nil, 0.6, 3] {
+            let (_, release, reported) = press(joinsSpace: false, holdFor: holdFor)
+            XCTAssertNil(release, "upstream's tap dictates and its hold is push to talk")
+            XCTAssertEqual(reported, [42], "reported at touch-down, as upstream, and not again")
+        }
+    }
+
+    func testAHeldBackPressIsDroppedByTheNextTouchDown() {
+        var hold = TyprHoldToTalk()
+        XCTAssertNil(hold.touchDown(pressedAt: 1, joinsSpace: true))
+        XCTAssertEqual(hold.touchDown(pressedAt: 2, joinsSpace: false), 2)
+        XCTAssertNil(hold.holdFired(at: 3))
     }
 
     func testSwipeDownSwitchesToTheMinimalKeyboard() {
         var gesture = HexKeyGesture()
         var swipe = TyprKeySwipe()
+        var hold = TyprHoldToTalk()
         let origin = CGPoint(x: 20, y: 20)
         gesture.touchDown(at: origin)
         swipe.begin(at: origin)
+        XCTAssertNil(hold.touchDown(pressedAt: 1, joinsSpace: true))
         XCTAssertEqual(swipe.decide(at: CGPoint(x: 20, y: 50), state: gesture.state), .claim)
         gesture.cancel()
-        XCTAssertFalse(TyprJoinedSpaceKey.tapTypesSpace(gesture.touchUp(), joinsSpace: true), "the claimed press types nothing")
+        XCTAssertNil(hold.release(gesture.touchUp(), at: 0.2), "the claimed press types nothing")
     }
 
     func testOtherSlidesOpenTheMenu() {
         for (dx, dy) in [(-30, 0), (30, 0), (0, -30), (30, 30), (-30, 30)] as [(CGFloat, CGFloat)] {
-            var gesture = HexKeyGesture()
             var swipe = TyprKeySwipe()
-            let origin = CGPoint(x: 20, y: 20)
-            gesture.touchDown(at: origin)
-            swipe.begin(at: origin)
-            let point = CGPoint(x: origin.x + dx, y: origin.y + dy)
-            XCTAssertEqual(swipe.decide(at: point, state: gesture.state), .upstream, "\(dx), \(dy)")
-            XCTAssertEqual(gesture.touchMoved(to: point), .openMenu, "\(dx), \(dy)")
-            let release = gesture.touchUp()
-            XCTAssertEqual(release, .releaseMenu)
-            XCTAssertFalse(TyprJoinedSpaceKey.tapTypesSpace(release, joinsSpace: true))
+            swipe.begin(at: .zero)
+            let point = CGPoint(x: dx, y: dy)
+            XCTAssertEqual(swipe.decide(at: point, state: .pressing), .upstream, "\(dx), \(dy)")
+            let (output, release, reported) = press(joinsSpace: true, holdFor: nil, moveTo: point)
+            XCTAssertEqual(output, .releaseMenu, "\(dx), \(dy)")
+            XCTAssertNil(release)
+            XCTAssertEqual(reported, [])
         }
     }
 
@@ -266,7 +309,8 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         }
         tapLetters("hi")
         tapSpace()
-        XCTAssertEqual(viaTypr.text, "hi ")
+        XCTAssertEqual(viaTypr.text, viaSpace.text)
+        XCTAssertEqual(viaTypr.text.lowercased(), "hi ")
         tapSpace()
         XCTAssertEqual(viaTypr.text, viaSpace.text, "a second quick tap does what space's does (double-space period)")
         now += 2

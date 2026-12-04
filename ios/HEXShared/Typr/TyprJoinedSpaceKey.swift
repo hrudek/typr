@@ -4,8 +4,8 @@ import UIKit
 /// space bar and both draw as one keycap split by a sloping seam: an S-shaped line on the
 /// standard design, a slanted soft shadow on the mechanical one. The seam is drawing only:
 /// touches keep the keys' straight frames. A quick tap on the Typr key types a space through
-/// the space bar's own path, a hold dictates, a swipe down switches to the minimal keyboard
-/// (`TyprKeySwipe`) and any other slide opens the style menu (`HexKeyGesture`).
+/// the space bar's own path, a hold dictates (`TyprHoldToTalk`), a swipe down switches to the
+/// minimal keyboard (`TyprKeySwipe`) and any other slide opens the style menu (`HexKeyGesture`).
 struct TyprJoinedSpaceKey: Equatable {
     let space: CGRect
     let typr: CGRect
@@ -21,12 +21,6 @@ struct TyprJoinedSpaceKey: Equatable {
     /// Where the Typr key goes: right of space while the setting is on, else where it was chosen.
     static func placement(_ chosen: HexKeyPlacement, enabled: Bool = TyprJoinedSpaceKey.isEnabled) -> HexKeyPlacement {
         enabled ? .rightOfSpace : chosen
-    }
-
-    /// A tap that ends as `output` types a space instead of dictating: only a quick tap on a
-    /// Typr key joined to space. Holds, slides and the swipe down stay as they are.
-    static func tapTypesSpace(_ output: HexKeyGesture.Output, joinsSpace: Bool) -> Bool {
-        joinsSpace && output == .tap
     }
 
     /// nil unless the setting is on and the Typr key is on the bottom row directly right of a
@@ -214,5 +208,57 @@ extension KeyboardKeyPlaneView {
               joined.space == TyprJoinedSpaceKey.aligned(key.frame, scale: scale) else { return false }
         joined.draw(in: context, palette: palette, spacePressed: held, typrPressed: typrKeyPressed)
         return true
+    }
+}
+
+/// Typr: a press on a Typr key joined to space, from touch-down to lift. A quick tap types a
+/// space and never reaches the host's `onPress` (which arms in-keyboard dictation and opens the
+/// microphone), so no microphone indicator or paused music: the press is held back until the
+/// hold fires and dictation starts. Let go within `latchWindow` of that start and the dictation
+/// keeps going hands free, as upstream's tap-started one does, until Done; hold on longer and
+/// lifting finishes it (push to talk). A key that isn't joined is upstream's throughout.
+nonisolated struct TyprHoldToTalk: Equatable, Sendable {
+    /// From dictation starting (the hold firing) to the lift that latches it hands free.
+    static let latchWindow: TimeInterval = 1.0
+
+    enum Release: Equatable, Sendable {
+        case typeSpace
+        /// Dictation keeps running; Done finishes it.
+        case latch
+        /// Lifting finishes the dictation, as upstream's hold does.
+        case pushToTalk
+    }
+
+    private var joinsSpace = false
+    private var pendingPress: TimeInterval?
+    private var dictationStartedAt: TimeInterval?
+
+    /// The press time to report to `onPress` now, or nil when it is held back for a hold.
+    mutating func touchDown(pressedAt: TimeInterval, joinsSpace: Bool) -> TimeInterval? {
+        self.joinsSpace = joinsSpace
+        dictationStartedAt = nil
+        pendingPress = joinsSpace ? pressedAt : nil
+        return joinsSpace ? nil : pressedAt
+    }
+
+    /// The hold fired at `now` (uptime) and starts dictation: the held-back press, once.
+    mutating func holdFired(at now: TimeInterval) -> TimeInterval? {
+        if joinsSpace { dictationStartedAt = now }
+        defer { pendingPress = nil }
+        return pendingPress
+    }
+
+    /// What lifting at `now` (uptime) does, when `output` ended the press; nil: upstream's.
+    func release(_ output: HexKeyGesture.Output, at now: TimeInterval) -> Release? {
+        guard joinsSpace else { return nil }
+        switch output {
+        case .tap:
+            return .typeSpace
+        case .release:
+            guard let start = dictationStartedAt else { return nil }
+            return now - start < Self.latchWindow ? .latch : .pushToTalk
+        default:
+            return nil
+        }
     }
 }
