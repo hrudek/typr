@@ -53,7 +53,7 @@ final class HexKeyControl: UIControl {
     /// Typr: a joined key went down (the space bar's click), with `onPress` held back until a hold.
     var onTyprKeyDown: (() -> Void)?
     var onTyprSpaceTap: (() -> Void)?
-    private var typrPress = TyprDeferredPress()
+    private var typrHold = TyprHoldToTalk()
     var onTyprHighlight: ((Bool) -> Void)?
     private var holdWork: DispatchWorkItem?
 
@@ -101,7 +101,7 @@ final class HexKeyControl: UIControl {
         holdWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + HexKeyGesture.holdDuration, execute: work)
         let pressedAt = Date().timeIntervalSince1970 - max(0, ProcessInfo.processInfo.systemUptime - touch.timestamp)
-        if let at = typrPress.touchDown(at: pressedAt, joinsSpace: typrJoinsSpace) { onPress?(at) } else { onTyprKeyDown?() }
+        if let at = typrHold.touchDown(pressedAt: pressedAt, joinsSpace: typrJoinsSpace) { onPress?(at) } else { onTyprKeyDown?() }
         return true
     }
 
@@ -139,9 +139,10 @@ final class HexKeyControl: UIControl {
         stopTimer()
         isHighlighted = false
         let output = gesture.touchUp()
-        if TyprJoinedSpaceKey.tapTypesSpace(output, joinsSpace: typrJoinsSpace) {
-            onTyprSpaceTap?()
-            return
+        switch typrHold.release(output, at: ProcessInfo.processInfo.systemUptime) {
+        case .typeSpace: onTyprSpaceTap?(); return
+        case .latch: return
+        case .pushToTalk, nil: break
         }
         switch output {
         case .releaseMenu:
@@ -167,7 +168,7 @@ final class HexKeyControl: UIControl {
         holdWork = nil
         guard gesture.holdElapsed() == .hold else { return }
         isHighlighted = false
-        if let at = typrPress.holdFired() { onPress?(at) }
+        if let at = typrHold.holdFired(at: ProcessInfo.processInfo.systemUptime) { onPress?(at) }
         onHold?()
     }
 
