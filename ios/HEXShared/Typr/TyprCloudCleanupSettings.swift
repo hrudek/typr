@@ -22,7 +22,7 @@ nonisolated enum TyprCloudProvider: String, CaseIterable, Identifiable, Sendable
         switch self {
         case .anthropic: "claude-haiku-5-5"
         case .openAI: "gpt-4.1-mini"
-        case .deepSeek: "deepseek-chat"
+        case .deepSeek: "deepseek-flash"
         }
     }
 }

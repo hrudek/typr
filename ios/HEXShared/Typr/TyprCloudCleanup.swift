@@ -129,14 +129,27 @@ nonisolated struct TyprCloudCleaner: Sendable {
             body["max_tokens"] = maxOutputTokens
             body["system"] = instructions
             body["messages"] = [["role": "user", "content": transcript]]
+            switch anthropicThinking(model: model) {
+            case .disabled: body["thinking"] = ["type": "disabled"]
+            case .lowEffort: body["output_config"] = ["effort": "low"]
+            case .modelDefault: break
+            }
         case .openAI, .deepSeek:
             body["messages"] = [
                 ["role": "system", "content": instructions],
                 ["role": "user", "content": transcript],
             ]
-            // OpenAI's newer models take only `max_completion_tokens`; DeepSeek only `max_tokens`.
-            body[provider == .openAI ? "max_completion_tokens" : "max_tokens"] = maxOutputTokens
-            if sendsTemperature(provider: provider, model: model) {
+            if provider == .deepSeek {
+                // DeepSeek thinks by default and ignores temperature while it does.
+                body["thinking"] = ["type": "disabled"]
+                body["max_tokens"] = maxOutputTokens
+                body["temperature"] = 0.2
+            } else if isOpenAIReasoning(model: model) {
+                // Reasoning models reject `max_tokens` and any temperature but the default.
+                body["max_completion_tokens"] = maxOutputTokens
+                body["reasoning_effort"] = "low"
+            } else {
+                body["max_completion_tokens"] = maxOutputTokens
                 body["temperature"] = 0.2
             }
         }
@@ -144,13 +157,34 @@ nonisolated struct TyprCloudCleaner: Sendable {
         return request
     }
 
-    /// OpenAI's reasoning models (o-series, GPT-5) reject any temperature but the default.
-    static func sendsTemperature(provider: TyprCloudProvider, model: String) -> Bool {
-        switch provider {
-        case .anthropic: false
-        case .deepSeek: true
-        case .openAI: !(model.hasPrefix("o") || model.hasPrefix("gpt-5"))
+    /// How a Claude model is kept from thinking at length about a one-pass cleanup.
+    nonisolated enum AnthropicThinking: Equatable, Sendable {
+        /// `thinking: disabled`: Claude Haiku 5 and later.
+        case disabled
+        /// `effort: low`: the other Claude 5 and later models, some of which reject
+        /// `disabled` (Claude Opus 5.5, Claude Sonnet 5.5).
+        case lowEffort
+        /// Neither: Claude 4 and earlier think only when asked, and some reject `effort`.
+        case modelDefault
+    }
+
+    /// Reads `claude-<family>-<major>…`; IDs in any other shape keep the model's default.
+    static func anthropicThinking(model: String) -> AnthropicThinking {
+        let parts = model.lowercased().split(separator: "-")
+        guard parts.count >= 3, parts[0] == "claude", let major = Int(parts[2]), major >= 5 else {
+            return .modelDefault
         }
+        return parts[1] == "haiku" ? .disabled : .lowEffort
+    }
+
+    /// OpenAI's reasoning models: the o-series and GPT-5 and later, but not their chat
+    /// variants (`gpt-5-chat-latest`).
+    static func isOpenAIReasoning(model: String) -> Bool {
+        let id = model.lowercased()
+        if id.hasPrefix("o"), id.dropFirst().first?.isNumber == true { return true }
+        guard id.hasPrefix("gpt-"), !id.contains("-chat"),
+              let major = Int(id.dropFirst(4).prefix(while: \.isNumber)) else { return false }
+        return major >= 5
     }
 
     static func modelsRequest(provider: TyprCloudProvider, apiKey: String) -> URLRequest {

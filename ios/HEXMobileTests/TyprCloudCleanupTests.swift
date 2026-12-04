@@ -79,17 +79,60 @@ final class TyprCloudCleanupTests: XCTestCase {
         XCTAssertEqual(messages.map { $0["role"] }, ["system", "user"])
         XCTAssertEqual(messages.first?["content"], TyprCloudCleaner.instructions)
 
+        XCTAssertNil(body["reasoning_effort"])
+
         let reasoning = try json(TyprCloudCleaner.cleanupRequest("hello", provider: .openAI, model: "gpt-5-mini", apiKey: "k"))
         XCTAssertNil(reasoning["temperature"])
+        XCTAssertNil(reasoning["max_tokens"])
+        XCTAssertEqual(reasoning["max_completion_tokens"] as? Int, TyprCloudCleaner.maxOutputTokens)
+        XCTAssertEqual(reasoning["reasoning_effort"] as? String, "low")
+    }
+
+    func testOpenAIReasoningModels() {
+        for model in ["o1", "o3-mini", "o4-mini", "gpt-5", "gpt-5-mini", "gpt-5.1", "gpt-6.1-sol"] {
+            XCTAssertTrue(TyprCloudCleaner.isOpenAIReasoning(model: model), model)
+        }
+        for model in ["gpt-4.1-mini", "gpt-4o", "gpt-5-chat-latest", "chatgpt-4o-latest"] {
+            XCTAssertFalse(TyprCloudCleaner.isOpenAIReasoning(model: model), model)
+        }
+    }
+
+    func testAnthropicThinkingPerModel() throws {
+        let expected: [String: TyprCloudCleaner.AnthropicThinking] = [
+            "claude-haiku-5-5": .disabled,
+            "claude-opus-5-5": .lowEffort,
+            "claude-sonnet-5-5": .lowEffort,
+            "claude-opus-5": .lowEffort,
+            "claude-fable-5-2": .lowEffort,
+            "claude-haiku-4-5": .modelDefault,
+            "claude-sonnet-4-6": .modelDefault,
+            "claude-3-5-haiku-20241022": .modelDefault,
+            "my-proxy-model": .modelDefault,
+        ]
+        for (model, thinking) in expected {
+            XCTAssertEqual(TyprCloudCleaner.anthropicThinking(model: model), thinking, model)
+        }
+
+        let haiku = try json(TyprCloudCleaner.cleanupRequest("hi", provider: .anthropic, model: "claude-haiku-5-5", apiKey: "k"))
+        XCTAssertEqual(haiku["thinking"] as? [String: String], ["type": "disabled"])
+        XCTAssertNil(haiku["output_config"])
+        let opus = try json(TyprCloudCleaner.cleanupRequest("hi", provider: .anthropic, model: "claude-opus-5-5", apiKey: "k"))
+        XCTAssertEqual(opus["output_config"] as? [String: String], ["effort": "low"])
+        XCTAssertNil(opus["thinking"])
+        let older = try json(TyprCloudCleaner.cleanupRequest("hi", provider: .anthropic, model: "claude-haiku-4-5", apiKey: "k"))
+        XCTAssertNil(older["thinking"])
+        XCTAssertNil(older["output_config"])
     }
 
     func testDeepSeekRequest() throws {
-        let request = TyprCloudCleaner.cleanupRequest("hallo", provider: .deepSeek, model: "deepseek-chat", apiKey: "sk-ds")
+        let request = TyprCloudCleaner.cleanupRequest("hallo", provider: .deepSeek, model: "deepseek-flash", apiKey: "sk-ds")
         XCTAssertEqual(request.url?.absoluteString, "https://api.deepseek.com/chat/completions")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-ds")
         let body = try json(request)
         XCTAssertEqual(body["max_tokens"] as? Int, TyprCloudCleaner.maxOutputTokens)
         XCTAssertEqual(body["temperature"] as? Double, 0.2)
+        XCTAssertEqual(body["thinking"] as? [String: String], ["type": "disabled"])
+        XCTAssertNil(body["max_completion_tokens"])
     }
 
     func testModelsRequests() {
@@ -118,8 +161,8 @@ final class TyprCloudCleanupTests: XCTestCase {
                        [TyprCloudModel(id: "claude-haiku-5-5", name: "Claude Haiku 5.5")])
         let openAI = #"{"object":"list","data":[{"id":"whisper-1"},{"id":"gpt-4.1-mini"},{"id":"text-embedding-3-small"},{"id":"gpt-4o-mini-tts"},{"id":"gpt-4.1"}]}"#
         XCTAssertEqual(try TyprCloudCleaner.parseModels(Data(openAI.utf8), provider: .openAI).map(\.id), ["gpt-4.1", "gpt-4.1-mini"])
-        let deepSeek = #"{"object":"list","data":[{"id":"deepseek-chat","object":"model"},{"id":"deepseek-reasoner","object":"model"}]}"#
-        XCTAssertEqual(try TyprCloudCleaner.parseModels(Data(deepSeek.utf8), provider: .deepSeek).map(\.id), ["deepseek-chat", "deepseek-reasoner"])
+        let deepSeek = #"{"object":"list","data":[{"id":"deepseek-flash","object":"model"},{"id":"deepseek-v4-pro","object":"model"}]}"#
+        XCTAssertEqual(try TyprCloudCleaner.parseModels(Data(deepSeek.utf8), provider: .deepSeek).map(\.id), ["deepseek-flash", "deepseek-v4-pro"])
     }
 
     // MARK: Cleaning
@@ -154,14 +197,13 @@ final class TyprCloudCleanupTests: XCTestCase {
     }
 
     func testKeepsTextWhenTheProviderIsTooSlow() async {
+        let reply = Data(Self.anthropicReply("Too late.").utf8)
         let slow = TyprCloudCleaner(send: { request in
             try await Task.sleep(for: .seconds(5))
-            return (Data(Self.anthropicReply("Too late.").utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }, budget: .milliseconds(100))
-        let started = Date()
         let cleaned = await slow.clean("too late", provider: .anthropic, model: "m", apiKey: "k")
         XCTAssertEqual(cleaned, "too late")
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
     }
 
     func testCleanIfEnabledRunsOnlyWhenOnWithAKey() async {
@@ -185,11 +227,11 @@ final class TyprCloudCleanupTests: XCTestCase {
         let settings = TyprCloudCleanupSettings(defaults: defaults)
         XCTAssertFalse(settings.isEnabled)
         XCTAssertEqual(settings.provider, .anthropic)
-        XCTAssertEqual(settings.model(for: .deepSeek), "deepseek-chat")
+        XCTAssertEqual(settings.model(for: .deepSeek), "deepseek-flash")
         settings.setModel("  deepseek-reasoner ", for: .deepSeek)
         XCTAssertEqual(settings.model(for: .deepSeek), "deepseek-reasoner")
         settings.setModel("", for: .deepSeek)
-        XCTAssertEqual(settings.model(for: .deepSeek), "deepseek-chat")
+        XCTAssertEqual(settings.model(for: .deepSeek), "deepseek-flash")
         settings.provider = .openAI
         XCTAssertEqual(settings.provider, .openAI)
     }

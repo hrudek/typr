@@ -29,6 +29,15 @@ struct TyprCloudCleanupPage: View {
                     detail: "Every dictation, in the app and in the keyboard, is sent to the provider below to fix misheard words. Replaces the Apple Intelligence cleanup.",
                     isOn: $isEnabled
                 )
+                if isEnabled && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    SettingsDivider()
+                    Label("Add a \(provider.name) API key to use cloud cleanup", systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(HexTheme.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                }
             }
             SettingsCard {
                 SettingsAdaptiveRow(title: "Provider") {
