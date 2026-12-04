@@ -16,6 +16,7 @@ struct TyprSettingsPage: View {
     private let settings = TyprSettings()
     @State private var mechanicalKeyboard = TyprSettings().mechanicalKeyboard
     @State private var wideSplitSuggestions = TyprSettings().wideSplitSuggestions
+    @State private var joinedSpaceKey = TyprSettings().joinedSpaceKey
 
     var body: some View {
         SettingsPageScaffold(title: "Typr") {
@@ -31,9 +32,16 @@ struct TyprSettingsPage: View {
                     detail: "On the split keyboard, suggestions reach into the middle",
                     isOn: $wideSplitSuggestions
                 )
+                SettingsDivider()
+                SettingsToggleRow(
+                    title: "Joined space and Typr key",
+                    detail: "The Typr key shares the space bar's keycap: tap for a space, hold to dictate",
+                    isOn: $joinedSpaceKey
+                )
             }
         }
         .onChange(of: mechanicalKeyboard) { _, on in settings.mechanicalKeyboard = on }
         .onChange(of: wideSplitSuggestions) { _, on in settings.wideSplitSuggestions = on }
+        .onChange(of: joinedSpaceKey) { _, on in settings.joinedSpaceKey = on }
     }
 }
