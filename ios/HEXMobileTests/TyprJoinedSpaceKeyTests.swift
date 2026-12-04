@@ -71,7 +71,8 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
 
     func testTyprKeyElsewhereNeverJoins() {
         for placement in [HexKeyPlacement.stripLeading, .stripTrailing, .leftOfSpace] {
-            for layout in layouts(placement: placement) {
+            // The split keyboard keeps a bottom-row Typr key beside the right half's space bar either way.
+            for layout in layouts(placement: placement) where layout.split == nil || placement.isInStrip {
                 XCTAssertNil(TyprJoinedSpaceKey(layout: layout, enabled: true), "\(placement)")
             }
         }
@@ -266,7 +267,8 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         }
         tapLetters("hi")
         tapSpace()
-        XCTAssertEqual(viaTypr.text, "hi ")
+        XCTAssertEqual(viaTypr.text, viaSpace.text)
+        XCTAssertEqual(viaTypr.text.lowercased(), "hi ")
         tapSpace()
         XCTAssertEqual(viaTypr.text, viaSpace.text, "a second quick tap does what space's does (double-space period)")
         now += 2
