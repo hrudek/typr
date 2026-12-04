@@ -171,7 +171,8 @@ nonisolated struct TyprCloudCleaner: Sendable {
     /// Reads `claude-<family>-<major>…`; IDs in any other shape keep the model's default.
     static func anthropicThinking(model: String) -> AnthropicThinking {
         let parts = model.lowercased().split(separator: "-")
-        guard parts.count >= 3, parts[0] == "claude", let major = Int(parts[2]), major >= 5 else {
+        guard parts.count >= 3, parts[0] == "claude", Int(parts[1]) == nil,
+              let major = Int(parts[2]), major >= 5 else {
             return .modelDefault
         }
         return parts[1] == "haiku" ? .disabled : .lowEffort

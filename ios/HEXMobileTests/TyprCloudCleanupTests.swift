@@ -107,6 +107,7 @@ final class TyprCloudCleanupTests: XCTestCase {
             "claude-haiku-4-5": .modelDefault,
             "claude-sonnet-4-6": .modelDefault,
             "claude-3-5-haiku-20241022": .modelDefault,
+            "claude-3-7-sonnet-20250219": .modelDefault,
             "my-proxy-model": .modelDefault,
         ]
         for (model, thinking) in expected {
