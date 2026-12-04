@@ -257,6 +257,12 @@ final class FullKeyboardView: UIView {
         }
         hexKey.typrSwipeEnabled = { [weak self] in self?.model.hasFullAccess == true }
         hexKey.onTyprSwipeDown = { TyprKeyboardModeToggle.shared.switchToMinimal() }
+        hexKey.onTyprSpaceTap = { [weak self] in
+            guard let self else { return }
+            self.keyFeedback()
+            TyprJoinedSpaceKey.typeSpace(with: self.engine)
+        }
+        hexKey.onTyprHighlight = { [weak self] in self?.plane.typrKeyPressed = $0 }
         hexKey.onMenuDrag = { [weak self] point in self?.forwardMenuPoint(point, release: false) }
         hexKey.onMenuRelease = { [weak self] point in self?.forwardMenuPoint(point, release: true) }
 
@@ -844,6 +850,7 @@ final class FullKeyboardView: UIView {
         hexKey.cornerRadius = layout.metrics.cornerRadius
         if let hex = layout.key(.hex) {
             hexKey.inStrip = hex.row < 0
+            hexKey.typrJoinsSpace = TyprJoinedSpaceKey(layout: layout) != nil
             // Bounds and centre: the key may be mid-scale as the recording bar comes and goes.
             let hit = hex.hitFrame.offsetBy(dx: 0, dy: lift)
             hexKey.bounds = CGRect(origin: .zero, size: hit.size)
