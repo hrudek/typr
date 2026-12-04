@@ -18,8 +18,12 @@ struct TyprMechanicalKeycap {
     var keyLabel: UIColor { isDark ? Self.rgb(0x929292) : Self.rgb(0x6A6D74) }
 
     static let highlightWidth: CGFloat = 0.5
+    /// The joined space and Typr keycap's seam (`TyprJoinedSpaceKey`): its width and its slant
+    /// (x per y, leaning right towards the top).
+    static let seamGap: CGFloat = 3.5
+    static let seamSlant: CGFloat = 0.21
 
-    private var seamFill: UIColor { UIColor(white: isDark ? 0.05 : 0.7, alpha: 1) }
+    var seamFill: UIColor { UIColor(white: isDark ? 0.05 : 0.7, alpha: 1) }
 
     private var baseStops: [(CGFloat, UIColor)] {
         let stops: [(CGFloat, CGFloat)] = isDark
@@ -61,7 +65,7 @@ struct TyprMechanicalKeycap {
         )
     }
 
-    private func drawBase(in context: CGContext, path: UIBezierPath, rect: CGRect) {
+    func drawBase(in context: CGContext, path: UIBezierPath, rect: CGRect) {
         context.saveGState()
         context.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 4, color: shadow.cgColor)
         context.addPath(path.cgPath)
@@ -75,7 +79,7 @@ struct TyprMechanicalKeycap {
         context.restoreGState()
     }
 
-    private func drawFace(in context: CGContext, path: UIBezierPath, rect: CGRect, color: UIColor) {
+    func drawFace(in context: CGContext, path: UIBezierPath, rect: CGRect, color: UIColor) {
         context.saveGState()
         context.addPath(path.cgPath)
         context.clip()
@@ -89,6 +93,18 @@ struct TyprMechanicalKeycap {
         context.fill(rect)
         drawGradient(in: context, rect: rect, stops: faceStops)
         context.restoreGState()
+    }
+
+    /// A closed polygon through `points` with each corner rounded by `radius`.
+    static func roundedPolygon(_ points: [CGPoint], radius: CGFloat) -> UIBezierPath {
+        let path = CGMutablePath()
+        let first = points[0], last = points[points.count - 1]
+        path.move(to: CGPoint(x: (last.x + first.x) / 2, y: (last.y + first.y) / 2))
+        for (index, corner) in points.enumerated() {
+            path.addArc(tangent1End: corner, tangent2End: points[(index + 1) % points.count], radius: radius)
+        }
+        path.closeSubpath()
+        return UIBezierPath(cgPath: path)
     }
 
     func draw(in context: CGContext, rect: CGRect, face color: UIColor, radius: CGFloat) {
