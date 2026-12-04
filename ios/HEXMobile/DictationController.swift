@@ -786,7 +786,7 @@ final class DictationController {
                         )
                     } : nil
                 ) { tagged in
-                    await self.cleanedTranscriptIfEnabled(tagged, session: session)
+                    await self.cleanedTranscriptIfEnabled(tagged, session: session, typrSince: transcribeStarted)
                 }
                 let translated = stages.translated
                 guard self.jobGeneration == captureGeneration, !Task.isCancelled else {
@@ -872,8 +872,11 @@ final class DictationController {
     /// The cleanup experiment's one pass, before formatting. Any failure keeps the raw text.
     private func cleanedTranscriptIfEnabled(
         _ rawText: String,
-        session: ActiveCaptureSession
+        session: ActiveCaptureSession,
+        typrSince: Date? = nil
     ) async -> String {
+        // Typr: cloud cleanup, while on, instead of Apple Intelligence's.
+        if let cloud = await TyprCloudCleaner.live.cleanIfEnabled(rawText, style: session.preferences.style, source: session.keyboardJobID == nil ? .app : .keyboard, since: typrSince) { return cloud }
         guard session.usesCleanup,
               session.preferences.style != .verbatim,
               !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
