@@ -7,7 +7,7 @@ import UIKit
 /// it (`KeyboardKeyPlaneView.typrSpaceCode`) in place of upstream's `spaceLabel`, shrunk to fit.
 nonisolated enum TyprSpaceLanguageCode {
     /// How far a label shrinks to fit its space bar before it truncates.
-    static let minimumLabelScale: CGFloat = 0.6
+    static let minimumLabelScale: CGFloat = 0.5
     /// Room kept clear on each side of the label.
     static let labelInset: CGFloat = 4
 
@@ -36,9 +36,15 @@ nonisolated enum TyprSpaceLanguageCode {
 
     /// `font`, smaller where `text` is wider than `width`, down to `minimumLabelScale`.
     static func fittedFont(_ text: String, font: UIFont, width: CGFloat) -> UIFont {
-        let natural = (text as NSString).size(withAttributes: [.font: font]).width
+        func widthAt(_ size: CGFloat) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font.withSize(size)]).width
+        }
+        let natural = widthAt(font.pointSize)
         guard natural > width, natural > 0 else { return font }
-        return font.withSize(font.pointSize * max(minimumLabelScale, width / natural))
+        let smallest = font.pointSize * minimumLabelScale
+        var size = max(smallest, font.pointSize * width / natural)
+        while size > smallest, widthAt(size) > width { size = max(smallest, size - 0.25) }
+        return font.withSize(size)
     }
 
     private static func parsed(_ identifier: String) -> Locale.Language {

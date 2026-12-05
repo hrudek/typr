@@ -70,13 +70,19 @@ final class TyprSpaceLanguageCodeTests: XCTestCase {
                 let fitted = TyprSpaceLanguageCode.fittedFont(text, font: font, width: width)
                 XCTAssertGreaterThanOrEqual(fitted.pointSize, font.pointSize * TyprSpaceLanguageCode.minimumLabelScale - 0.01)
                 let drawn = (text as NSString).size(withAttributes: [.font: fitted]).width
-                XCTAssertTrue(drawn <= width + 0.5 || fitted.pointSize <= font.pointSize * TyprSpaceLanguageCode.minimumLabelScale + 0.01,
+                XCTAssertTrue(drawn <= width || fitted.pointSize <= font.pointSize * TyprSpaceLanguageCode.minimumLabelScale + 0.01,
                               "\(text) in \(barWidth) pt: \(drawn) pt at \(fitted.pointSize) pt")
             }
         }
         XCTAssertEqual(TyprSpaceLanguageCode.fittedFont("DE", font: font, width: 100).pointSize, font.pointSize, "a label that fits keeps its size")
         let fr = TyprSpaceLanguageCode.fittedFont("FR-CA", font: font, width: 35 - 2 * TyprSpaceLanguageCode.labelInset)
         XCTAssertLessThan(fr.pointSize, font.pointSize, "FR-CA shrinks in a 35 pt bar")
+        for (text, barWidth) in [("FR-CA", 31), ("DE → EN", 39), ("ZH-HANT", 45)] as [(String, CGFloat)] {
+            let width = barWidth - 2 * TyprSpaceLanguageCode.labelInset
+            let fitted = TyprSpaceLanguageCode.fittedFont(text, font: font, width: width)
+            XCTAssertLessThanOrEqual((text as NSString).size(withAttributes: [.font: fitted]).width, width,
+                                     "\(text) fits a \(barWidth) pt bar whole, no ellipsis")
+        }
     }
 
     func testDrawingALongLabelStaysOnTheSpaceBar() throws {
