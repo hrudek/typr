@@ -9,7 +9,7 @@ nonisolated enum TyprSpaceLanguageCode {
     /// How far a label shrinks to fit its space bar before it truncates.
     static let minimumLabelScale: CGFloat = 0.5
     /// Room kept clear on each side of the label.
-    static let labelInset: CGFloat = 4
+    static let labelInset: CGFloat = 2
 
     /// `identifier` ("de", "en_US", "zh-Hant") as the space bar shows it among `active`.
     static func label(_ identifier: String, active: [String] = []) -> String {
