@@ -1,0 +1,8 @@
+# Tests the Typr simulator lane skips (xcodebuild -skip-testing). One per line: identifier, then "# reason".
+# Applies to full and targeted runs; a manual only_testing dispatch runs exactly what it names.
+HEXMobileTests/CleanupV2Tests/testRendererMatchesAll600RecordedParityCases # upstream #3392 changed the Rust clock ITN and the shared fixture without the Swift port; #3435 deletes this test
+HEXMobileTests/AutocorrectBenchmarkTests # benchmark, 59 s
+HEXMobileTests/ThumbOffsetBenchmarkTests # benchmark, 45 s, wall-clock latency budget flakes on shared runners
+HEXMobileTests/SwipeBenchmarkTests # benchmark, 13 s, latency budget
+HEXMobileTests/TypingLogTests/testLoggingOverheadAndSize # perf budget, 19 s
+HEXMobileTests/CleanupTaggerTests/testLatencyAndFootprint # latency budget
