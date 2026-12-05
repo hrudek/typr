@@ -29,7 +29,7 @@ Upstream sync (typr-sync.yml): dispatched daily at 04:00 Europe/Berlin by a T3 C
 - **Feature commits** (`sync-group.py`): after the rebase, Typr commits without a
   `Typr-Feature: <slug>` trailer are new. Claude (Sonnet, JSON only) sorts them by what they do
   for the user into existing feature commits or new ones; shared files do not force features
-  together. `.github/**` and `AGENTS.md` always go to `ci`. Each feature commit replays its
+  together. `.github/**`, `AGENTS.md` and `t3.json` always go to `ci`. Each feature commit replays its
   changes 3-way on top of the one below, so features may share files. The body lists the folded
   subjects and `PRs: #a, #b`. A manual run with `regroup` splits every existing feature back into
   its PRs (merge commits via `gh`) and lets Claude group them afresh. Bad AI output, a timeout,
