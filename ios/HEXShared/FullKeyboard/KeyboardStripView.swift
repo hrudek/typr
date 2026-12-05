@@ -83,7 +83,7 @@ final class KeyboardStripView: UIView {
     /// Settings › Labs › Tools in the bar: the arrow and its tools; nil while it's off.
     private(set) var tools: StripToolsView?
     private let statusLabel = UILabel()
-    private let undoChip = UIButton(type: .custom)
+    let undoChip = UIButton(type: .custom)
     private let slotButtons: [SlotButton] = [SlotButton(), SlotButton(), SlotButton()]
     private var currentSuggestions: [KeyboardSuggestion] = []
     private var showsUndo = false
