@@ -191,3 +191,16 @@ private struct TyprMechanicalKeycapBackground: ViewModifier {
         }
     }
 }
+
+extension TyprKeycaps {
+    /// The minimal keyboard's key labels on the mechanical keycaps: the full keyboard's
+    /// (`keyLabel`); nil on the flat design, which keeps upstream's colours.
+    static func keyInk(isDark: Bool) -> UIColor? {
+        isMechanical ? TyprMechanicalKeycap(isDark: isDark).keyLabel : nil
+    }
+
+    /// The minimal keyboard's space bar label: the full keyboard's (`keyTextMuted`).
+    static func spaceInk(isDark: Bool) -> UIColor? {
+        isMechanical ? FullKeyboardPalette(isDark: isDark).keyTextMuted : nil
+    }
+}
