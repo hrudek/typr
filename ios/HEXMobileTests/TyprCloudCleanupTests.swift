@@ -312,6 +312,10 @@ final class TyprCloudCleanupTests: XCTestCase {
 
     // MARK: Known words
 
+    private func relevant(_ words: [String], in text: String) -> [String] {
+        TyprKnownWords.Index(words).relevant(in: text)
+    }
+
     private static let rakazoHeard = "Ich arbeite gerade bei unserem GitHub-Issue in der Rakazo Repository."
     private static let rakudoReply = "Ich arbeite gerade bei unserem GitHub-Issue im Rakudo-Repository."
 
@@ -321,22 +325,125 @@ final class TyprCloudCleanupTests: XCTestCase {
         vocabulary.terms = ["OpenCode"]
         defaults.set(try JSONEncoder().encode(["older", "rakazo"]), forKey: LearnedWordsStore.defaultsKey)
         defaults.set(try JSONEncoder().encode(["hallo"]), forKey: LearnedWordsStore.key(for: "de"))
-        XCTAssertEqual(TyprKnownWords.stored(defaults: defaults), ["OpenCode", "rakazo", "older", "hallo"])
+        let index = TyprKnownWords.current(defaults: defaults, journal: nil)
+        XCTAssertEqual(index.relevant(in: "hallo older rakazo OpenCode"), ["OpenCode", "rakazo", "older", "hallo"])
     }
 
     func testKnownWordsKeepsOnlyTheTranscriptsWithinTheCaps() {
         let known = ["rakazo", "github", "Rakudo", "RAKAZO", "repo"]
-        XCTAssertEqual(TyprKnownWords.relevant(known, in: Self.rakazoHeard), ["Rakazo", "GitHub"])
+        XCTAssertEqual(relevant(known, in: Self.rakazoHeard), ["Rakazo", "GitHub"])
 
         let many = (0..<80).map { "wort\($0)" }
-        let capped = TyprKnownWords.relevant(many, in: many.joined(separator: " "))
-        XCTAssertEqual(capped.count, TyprKnownWords.maxWords)
-        XCTAssertEqual(capped.first, "wort0")
+        let capped = relevant(many, in: many.joined(separator: " "))
+        XCTAssertEqual(capped, Array(many.prefix(TyprKnownWords.maxWords)))
 
-        let long = (0..<40).map { "langeswort\($0)abcdefghijklmnopqrst" }
-        let byBytes = TyprKnownWords.relevant(long, in: long.joined(separator: " "))
-        XCTAssertLessThan(byBytes.count, long.count)
-        XCTAssertLessThanOrEqual(byBytes.joined(separator: ", ").utf8.count, TyprKnownWords.maxBytes)
+        // 31 + 9 × 33 + 20 × 34 = 1008 bytes; the next long word passes 1 KB, "kurz" (6) still fits.
+        let long = (0..<40).map { "langeswort\($0)abcdefghijklmnopqrst" } + ["kurz"]
+        let byBytes = relevant(long, in: long.joined(separator: " "))
+        XCTAssertEqual(byBytes, Array(long.prefix(30)) + ["kurz"])
+        XCTAssertEqual(byBytes.joined(separator: ", ").utf8.count, 1014)
+    }
+
+    func testKnownWordsMatchWholeWordsInAnyCaseAndPunctuation() {
+        let heard = "Das Rakazo-Repository, dann Rakazo, über ÜBER-Straße und open code heute; nicht opencode."
+        XCTAssertEqual(relevant(["rakazo"], in: heard), ["Rakazo"])
+        XCTAssertEqual(relevant(["Rakudo", "Rakaz", "Rakazo-Repositorys"], in: heard), [])
+        XCTAssertEqual(relevant(["über"], in: heard), ["über"])
+        XCTAssertEqual(relevant(["straße"], in: heard), ["Straße"])
+        XCTAssertEqual(relevant(["Open Code"], in: heard), ["open code"])
+        XCTAssertEqual(relevant(["Open-Code"], in: heard), ["open code"])
+        XCTAssertEqual(relevant(["code heute nicht"], in: heard), ["code heute; nicht"])
+        XCTAssertEqual(relevant(["code morgen"], in: heard), [])
+        XCTAssertEqual(relevant(["OpenCode"], in: heard), ["opencode"])
+        XCTAssertEqual(relevant(["opencode", "--", "RAKAZO", "rakazo", "das"], in: heard),
+                       ["opencode", "Rakazo", "Das"])
+        XCTAssertEqual(relevant([], in: heard), [])
+        XCTAssertEqual(relevant(["rakazo"], in: ""), [])
+    }
+
+    func testKnownWordsFindsWordsAndPhrasesInTheirListOrder() {
+        let words = ["rakazo", "Open Code", "github", "Rakudo", "repo", "issue"]
+        XCTAssertEqual(relevant(words, in: Self.rakazoHeard), ["Rakazo", "GitHub", "Issue"])
+        XCTAssertEqual(relevant(words, in: Self.rakudoReply), ["GitHub", "Rakudo", "Issue"])
+        XCTAssertEqual(relevant(words, in: "Issue: open code on GitHub"), ["open code", "GitHub", "Issue"])
+        XCTAssertEqual(relevant(words, in: "nothing known here"), [])
+    }
+
+    func testKnownWordsFindsOneWordAmongThousands() {
+        let many = (0..<4000).map { "gelernt\($0)" } + ["rakazo"]
+        let index = TyprKnownWords.Index(many)
+        XCTAssertEqual(index.relevant(in: Self.rakazoHeard), ["Rakazo"])
+    }
+
+    // MARK: Learned dictation fixes
+
+    private func writeJournal(_ fixes: [(heard: String, meant: String, count: Int)]) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("typr-journal-\(UUID().uuidString).json")
+        var snapshot = TypingJournalSnapshot()
+        snapshot.dictationFixes = fixes.map {
+            TypingJournalDictationFix(kind: .substituted, heard: $0.heard, inserted: $0.heard, meant: $0.meant,
+                                      count: $0.count, contradictions: 0, before: nil, after: nil, lastAt: 0)
+        }
+        try JSONEncoder().encode(snapshot).write(to: url)
+        return url
+    }
+
+    func testCorrectionWordsAreTheLearnedFixesMeantWords() throws {
+        let journal = try writeJournal([("cloud", "Claude", 2), ("rack also", "Rakazo", 3), ("once", "Once", 1)])
+        defer { try? FileManager.default.removeItem(at: journal) }
+        let settings = TypingJournalSettings(defaults: defaults)
+        XCTAssertEqual(TyprKnownWords.correctionWords(journal: journal, settings: settings), ["Rakazo", "Claude"])
+
+        let snapshot = try JSONDecoder().decode(TypingJournalSnapshot.self, from: Data(contentsOf: journal))
+        let claude = try XCTUnwrap(snapshot.learnedDictationFixes.first { $0.meant == "Claude" })
+        settings.disabledDictationFixes = [claude.id]
+        XCTAssertEqual(TyprKnownWords.correctionWords(journal: journal, settings: settings), ["Rakazo"])
+
+        settings.isEnabled = false
+        XCTAssertEqual(TyprKnownWords.correctionWords(journal: journal, settings: settings), [])
+        settings.isEnabled = true
+        XCTAssertEqual(TyprKnownWords.correctionWords(journal: nil, settings: settings), [])
+    }
+
+    @MainActor
+    func testJournalFileNameIsTheTypingJournals() {
+        XCTAssertEqual(TyprKnownWords.journalFileName, TypingJournal.fileName)
+    }
+
+    func testCurrentKnownWordsFollowEveryStore() throws {
+        let journal = try writeJournal([("cloud", "Claude", 2)])
+        defer { try? FileManager.default.removeItem(at: journal) }
+        let text = "Claude sagt Rakazo und OpenCode"
+        func current() -> [String] { TyprKnownWords.current(defaults: defaults, journal: journal).relevant(in: text) }
+
+        XCTAssertEqual(current(), ["Claude"])
+        defaults.set(try JSONEncoder().encode(["rakazo"]), forKey: LearnedWordsStore.defaultsKey)
+        XCTAssertEqual(current(), ["Rakazo", "Claude"])
+        let vocabulary = CustomVocabularySettings(defaults: defaults)
+        vocabulary.isEnabled = true
+        vocabulary.terms = ["OpenCode"]
+        XCTAssertEqual(current(), ["OpenCode", "Rakazo", "Claude"])
+
+        try FileManager.default.removeItem(at: journal)
+        XCTAssertEqual(current(), ["OpenCode", "Rakazo"])
+        TypingJournalSettings(defaults: defaults).isEnabled = false
+        XCTAssertEqual(current(), ["OpenCode", "Rakazo"])
+        XCTAssertTrue(TyprKnownWords.current(defaults: nil, journal: journal).relevant(in: text).isEmpty)
+    }
+
+    func testCleanupKeepsALearnedFixsWord() async throws {
+        let journal = try writeJournal([("rack also", "Rakazo", 2)])
+        defer { try? FileManager.default.removeItem(at: journal) }
+        let known = TyprKnownWords.current(defaults: defaults, journal: journal)
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(Self.rakudoReply)))
+        let result = await cleaner.attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k", known: known)
+        XCTAssertEqual(result.outcome, .rejected)
+        XCTAssertEqual(result.reason, "Learned-word guard: “Rakazo” was changed.")
+
+        let request = TyprCloudCleaner.cleanupRequest(Self.rakazoHeard, provider: .anthropic, model: "claude-haiku-5-5",
+                                                      apiKey: "k", knownWords: known.relevant(in: Self.rakazoHeard))
+        let system = try XCTUnwrap(json(request)["system"] as? String)
+        XCTAssertTrue(system.hasSuffix("Known words, keep these spellings exactly: Rakazo"))
     }
 
     func testPromptListsTheKnownWords() throws {
@@ -356,7 +463,7 @@ final class TyprCloudCleanupTests: XCTestCase {
     func testRejectsAReplyThatChangedALearnedWord() async {
         let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(Self.rakudoReply)))
         let result = await cleaner.attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k",
-                                           knownWords: ["older", "rakazo"])
+                                           known: TyprKnownWords.Index(["older", "rakazo"]))
         XCTAssertEqual(result.text, Self.rakazoHeard)
         XCTAssertEqual(result.outcome, .rejected)
         XCTAssertEqual(result.reason, "Learned-word guard: “Rakazo” was changed.")
@@ -366,7 +473,7 @@ final class TyprCloudCleanupTests: XCTestCase {
 
         let kept = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(
             "Ich arbeite gerade bei unserem GitHub-Issue im Rakazo-Repository."
-        ))).attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k", knownWords: ["rakazo"])
+        ))).attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k", known: TyprKnownWords.Index(["rakazo"]))
         XCTAssertEqual(kept.outcome, .applied)
         XCTAssertNil(kept.reason)
     }
@@ -471,6 +578,72 @@ final class TyprCloudCleanupTests: XCTestCase {
         XCTAssertEqual(entries.map(\.explanation), [
             "The model returned identical text.", "A guard turned the reply down.", "HTTP 401",
         ])
+    }
+
+    // MARK: Stats
+
+    private static func logged(_ outcome: TyprCloudCleanupEntry.Outcome, ready: Int? = nil, cloud: Int,
+                               reason: String? = nil) -> TyprCloudCleanupEntry {
+        TyprCloudCleanupEntry(date: Date(), source: .app, provider: "anthropic", model: "m", heard: "a",
+                              reply: nil, outcome: outcome, readyMS: ready, cloudMS: cloud, reason: reason)
+    }
+
+    func testStatsCountOnlyCleanupsThatSentARequest() {
+        let entries = [
+            Self.logged(.applied, ready: 400, cloud: 1000),
+            Self.logged(.skipped, ready: 200, cloud: 0, reason: TyprCloudCleanupReason.noAPIKey(.anthropic)),
+            Self.logged(.unchanged, ready: 300, cloud: 2000),
+            Self.logged(.skipped, cloud: 0),
+            Self.logged(.failed("offline"), cloud: 3000),
+        ]
+        let stats = TyprCloudCleanupStats(entries)
+        XCTAssertEqual(stats.sent, 3)
+        XCTAssertEqual(stats.changed, 1)
+        XCTAssertEqual(stats.skipped, 2)
+        XCTAssertEqual(stats.averageCloudMS, 2000)
+        XCTAssertEqual(stats.averageReadyMS, 300)
+        XCTAssertEqual(stats.averageLine, "Average: Ready 0.3 s · Cloud +2.0 s")
+        XCTAssertEqual(stats.countLine, "1 of 3 changed by the cloud · 2 skipped")
+
+        let none = TyprCloudCleanupStats([Self.logged(.skipped, cloud: 0)])
+        XCTAssertNil(none.averageCloudMS)
+        XCTAssertNil(none.averageLine)
+        XCTAssertEqual(none.countLine, "1 skipped, none sent")
+        XCTAssertEqual(TyprCloudCleanupStats([Self.logged(.applied, cloud: 1500)]).countLine, "1 of 1 changed by the cloud")
+        XCTAssertEqual(TyprCloudCleanupStats([Self.logged(.skipped, ready: 500, cloud: 0)]).averageLine, "Average: Ready 0.5 s")
+    }
+
+    func testSkippedEntryShowsItsReasonInsteadOfACloudTime() {
+        let skipped = Self.logged(.skipped, ready: 400, cloud: 0, reason: TyprCloudCleanupReason.noAPIKey(.openAI))
+        XCTAssertFalse(skipped.sentRequest)
+        XCTAssertEqual(skipped.timings, "Ready 0.4 s")
+        XCTAssertEqual(skipped.explanation, "Skipped: no OpenAI API key.")
+        XCTAssertNil(Self.logged(.skipped, cloud: 0).timings)
+
+        let sent = Self.logged(.unchanged, ready: 400, cloud: 1200)
+        XCTAssertTrue(sent.sentRequest)
+        XCTAssertEqual(sent.timings, "Ready 0.4 s · Cloud +1.2 s · Total 1.6 s")
+        XCTAssertEqual(Self.logged(.timedOut, cloud: 4000).timings, "Cloud 4.0 s")
+    }
+
+    func testDecodesASkipLoggedWithoutAReason() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("typr-cloud-log-\(UUID().uuidString).json")
+        let log = TyprCloudCleanupLog(url: url)
+        defer { log.clear() }
+        let old = """
+            [{"id":"6F1B1C1E-0000-4000-8000-000000000004","date":786000000,"source":"app","provider":"anthropic",\
+            "model":"m","heard":"hello","outcome":{"skipped":{}},"cloudMS":0},\
+            {"id":"6F1B1C1E-0000-4000-8000-000000000005","date":786000000,"source":"app","provider":"anthropic",\
+            "model":"m","heard":"hello","outcome":{"applied":{}},"reply":"Hello.","readyMS":300,"cloudMS":900}]
+            """
+        try Data(old.utf8).write(to: url)
+
+        let entries = log.entries()
+        XCTAssertEqual(entries.map(\.outcome), [.skipped, .applied])
+        XCTAssertEqual(entries.first?.explanation, "Skipped: nothing was sent.")
+        XCTAssertNil(entries.first?.timings)
+        XCTAssertEqual(TyprCloudCleanupStats(entries).countLine, "1 of 1 changed by the cloud · 1 skipped")
+        XCTAssertEqual(TyprCloudCleanupStats(entries).averageLine, "Average: Ready 0.3 s · Cloud +0.9 s")
     }
 
     func testWordDiffMarksChangedWords() {

@@ -44,7 +44,7 @@ nonisolated struct TyprCloudCleaner: Sendable {
     /// nil while cloud cleanup is off, has no API key (as in a keyboard without Full Access),
     /// or the style is Verbatim: the caller's own cleanup runs then. Otherwise the cleaned
     /// text, or `text` unchanged when the cleanup fails. `since` is when the recording ended,
-    /// for the log's timings. `knownWords` (default: `TyprKnownWords.stored()`) are the
+    /// for the log's timings. `knownWords` (default: `TyprKnownWords.current()`) are the
     /// spellings the reply must keep.
     func cleanIfEnabled(
         _ text: String,
@@ -81,7 +81,7 @@ nonisolated struct TyprCloudCleaner: Sendable {
         }
         let result = await attempt(
             text, provider: provider, model: model, apiKey: key,
-            knownWords: knownWords ?? TyprKnownWords.stored()
+            known: knownWords.map(TyprKnownWords.Index.init) ?? TyprKnownWords.current()
         )
         if let outcome = result.outcome {
             record(outcome, reply: result.reply, reason: result.reason)
@@ -103,17 +103,17 @@ nonisolated struct TyprCloudCleaner: Sendable {
 
     /// The text to use, the provider's reply when there was one, how the attempt ended (nil
     /// when nothing was sent: an empty text or a cancelled dictation), and why it left the
-    /// text as heard. A reply that lost one of the `knownWords` in the text is rejected.
+    /// text as heard. A reply that lost one of the `known` words in the text is rejected.
     func attempt(
         _ text: String,
         provider: TyprCloudProvider,
         model: String,
         apiKey: String,
-        knownWords: [String] = []
+        known index: TyprKnownWords.Index = TyprKnownWords.Index([])
     ) async -> (text: String, reply: String?, outcome: TyprCloudCleanupEntry.Outcome?, reason: String?) {
         let original = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !original.isEmpty, !Task.isCancelled else { return (text, nil, nil, nil) }
-        let known = TyprKnownWords.relevant(knownWords, in: original)
+        let known = index.relevant(in: original)
         let request = Self.cleanupRequest(original, provider: provider, model: model, apiKey: apiKey, knownWords: known)
         let send = self.send
         let answer = await Self.within(budget) { () async -> Answer in
@@ -206,7 +206,7 @@ nonisolated struct TyprCloudCleaner: Sendable {
         }
     }
 
-    /// `knownWords` are the learned spellings the transcript contains (`TyprKnownWords.relevant`).
+    /// `knownWords` are the learned spellings the transcript contains (`TyprKnownWords.Index.relevant`).
     static func cleanupRequest(
         _ text: String,
         provider: TyprCloudProvider,
