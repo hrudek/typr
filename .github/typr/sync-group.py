@@ -6,7 +6,7 @@ Usage: sync-group.py new <upstream> <head>    → number of Typr commits to grou
 
 A feature commit carries a `Typr-Feature: <slug>` trailer. Commits without one are new:
 Claude (CLAUDE_BIN, JSON only) sorts them by feature meaning into existing or new features,
-this script checks the proposal and builds the commits. Changes to .github/** and AGENTS.md
+this script checks the proposal and builds the commits. Changes to .github/**, AGENTS.md and t3.json
 always go to `ci`; everything else is Claude's call, and features may share files. Each
 feature commit replays its changes in order on top of the previous one (3-way, like a
 cherry-pick). With TYPR_REGROUP=true every existing feature is split back into its PRs
@@ -52,7 +52,7 @@ def changed(base, result):
 
 
 def is_ci(path):
-    return path == 'AGENTS.md' or path.startswith('.github/')
+    return path in ('AGENTS.md', 't3.json') or path.startswith('.github/')
 
 
 def regrouping():

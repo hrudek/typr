@@ -113,6 +113,14 @@ class Repo(unittest.TestCase):
 CI_TITLE = 'ci(typr): build upstream Hex iOS as Typr, sync daily, upload to TestFlight'
 
 
+class CiPathTests(unittest.TestCase):
+    def test_typr_tooling_goes_to_ci(self):
+        for path in ('AGENTS.md', 't3.json', '.github/typr/t3-icon.png'):
+            self.assertTrue(sync_group.is_ci(path), path)
+        for path in ('ios/HEXShared/Typr/Key.swift', 'docs/t3.json'):
+            self.assertFalse(sync_group.is_ci(path), path)
+
+
 class GroupTests(Repo):
     def test_bootstrap_groups_per_ai_and_splits_ci_paths(self):
         self.bootstrap()
