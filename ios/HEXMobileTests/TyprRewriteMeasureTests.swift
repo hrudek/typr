@@ -123,7 +123,7 @@ final class TyprRewriteMeasureTests: XCTestCase {
         let hunks = TyprRewriteDiff.hunks(from: text, to: rewritten)
         let deleted = hunks.reduce(0) { $0 + $1.end - $1.start }
         let edit = await TyprRewriteEditor(target: target).replace(scope, with: rewritten)
-        let undo = try XCTUnwrap(edit, name)
+        let undo = try edit.get()
         let t2 = clock.now
         let replaced = input.text(in: try XCTUnwrap(input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)))
         XCTAssertEqual(replaced, rewritten, "\(name): replaced")
