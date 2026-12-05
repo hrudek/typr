@@ -79,7 +79,7 @@ final class KeyboardStripView: UIView {
     var onDismissNotice: (() -> Void)?
 
     private let statusLabel = UILabel()
-    private let undoChip = UIButton(type: .custom)
+    let undoChip = UIButton(type: .custom)
     private let slotButtons: [SlotButton] = [SlotButton(), SlotButton(), SlotButton()]
     private var currentSuggestions: [KeyboardSuggestion] = []
     private var showsUndo = false

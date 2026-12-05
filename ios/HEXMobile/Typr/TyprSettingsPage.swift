@@ -35,7 +35,7 @@ struct TyprSettingsPage: View {
                 SettingsDivider()
                 SettingsToggleRow(
                     title: "Joined space and Typr key",
-                    detail: "The Typr key shares the space bar's keycap: tap for a space, hold to dictate",
+                    detail: "The Typr key shares the space bar's keycap: tap for a space, hold to talk, swipe up to dictate hands free, swipe left to rewrite the text with your cloud model, swipe right for styles",
                     isOn: $joinedSpaceKey
                 )
             }

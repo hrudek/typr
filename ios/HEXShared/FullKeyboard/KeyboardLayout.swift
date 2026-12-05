@@ -1243,6 +1243,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         // a period just right of it, taking their width from it, where the bar still holds a
         // letter-wide key and a space besides both.
         if commaPeriodKeys { Self.addCommaPeriodKeys(to: &drawn, keyWidth: referenceW, gap: m.gap) }
+        TyprJoinedBottomRow.arrange(&drawn, right: right, keyWidth: referenceW, gap: m.gap)
 
         // Touch targets: split every gap down the middle; outer keys reach the edges, and row 1
         // the gap under the strip (or the strip's bottom band).

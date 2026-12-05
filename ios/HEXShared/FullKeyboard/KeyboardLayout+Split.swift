@@ -138,6 +138,7 @@ extension KeyboardLayout {
         // space bar and a period just right of the right half's, taking their width from the
         // bars, where each still holds a letter-wide key and a space besides it.
         if commaPeriodKeys { Self.addSplitCommaPeriodKeys(to: &drawn, keyWidth: G.keyWidth, gap: G.gap) }
+        TyprJoinedBottomRow.arrange(&drawn, right: right, keyWidth: G.keyWidth, gap: G.gap)
 
         // Touch targets: each half tiles from its side to half a gap past its inner key; the
         // middle between the halves is no key's.
