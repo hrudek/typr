@@ -284,6 +284,7 @@ final class FullKeyboardView: UIView {
         }
         hexKey.onTyprHighlight = { [weak self] in self?.plane.typrKeyPressed = $0 }
         hexKey.onTyprLock = { [weak self] in self?.typrVoiceLockFeedback() }
+        typrInstallLockedAccept()
         hexKey.onMenuDrag = { [weak self] point in self?.forwardMenuPoint(point, release: false) }
         hexKey.onMenuRelease = { [weak self] point in self?.forwardMenuPoint(point, release: true) }
 
@@ -845,6 +846,7 @@ final class FullKeyboardView: UIView {
         if recording != showsRecording {
             setRecording(recording)
         }
+        typrSyncLockedAccept()
         livePreview.sync()
         refreshRecordingPanel()
         // A language picked in the switch changes the layout at once when it follows dictation.

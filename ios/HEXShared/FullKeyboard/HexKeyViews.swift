@@ -60,6 +60,9 @@ final class HexKeyControl: UIControl {
     /// Typr: an upward slide locked the joined key's dictation hands free (`TyprVoiceLock`).
     var onTyprLock: (() -> Void)?
     var typrLockHint: TyprVoiceLockHint?
+    /// Typr: a locked dictation makes the key an accept button (`TyprLockedAccept`).
+    var typrAccept = TyprLockedAccept() { didSet { if typrAccept.state != oldValue.state { setNeedsDisplay(); updateAccessibility() } } }
+    var onTyprAccept: (() -> Void)?
     private var holdWork: DispatchWorkItem?
 
     override init(frame: CGRect) {
@@ -90,14 +93,17 @@ final class HexKeyControl: UIControl {
         let label = opensHexToDictate ? "Open Hex to dictate" : "Dictate with Hex"
         accessibilityLabel = translatingTo.map { "\(label), \(TranslationPasteChoice.translatingLabel(target: $0))" } ?? label
         accessibilityHint = "Tap to dictate, hold to talk, slide for styles"
+        typrAcceptAccessibility()
     }
 
     override func accessibilityActivate() -> Bool {
+        if typrAcceptActivated() { return true }
         onHold?()
         return true
     }
 
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        if let tracks = typrAcceptBegan() { return tracks }
         gesture.touchDown(at: touch.location(in: self))
         typrSwipe.begin(at: touch.location(in: self))
         isHighlighted = true
@@ -111,6 +117,7 @@ final class HexKeyControl: UIControl {
     }
 
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        if typrAcceptPressing { return true }
         let point = touch.location(in: self)
         typrVoiceLockMoved(to: point)
         let typr: TyprKeySwipe.Decision = typrSwipeEnabled() ? typrSwipe.decide(at: point, state: gesture.state, joinsSpace: typrJoinsSpace) : .upstream
@@ -149,6 +156,7 @@ final class HexKeyControl: UIControl {
     }
 
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+        if typrAcceptPressing { return typrAcceptEnded(touch) }
         stopTimer()
         isHighlighted = false
         let output = gesture.touchUp()
@@ -171,6 +179,7 @@ final class HexKeyControl: UIControl {
     }
 
     override func cancelTracking(with event: UIEvent?) {
+        if typrAcceptPressing { return typrAcceptCancelled() }
         stopTimer()
         typrVoiceLockEnded()
         isHighlighted = false
@@ -218,6 +227,7 @@ final class HexKeyControl: UIControl {
         }
         let markSize: CGFloat = inStrip ? min(27, room) : min(19, cap.height * 0.56)
         let markRect = CGRect(x: cap.midX - markSize / 2, y: markMidY - markSize / 2, width: markSize, height: markSize)
+        if typrDrawAcceptMark(in: markRect, color: ink) { return }
         if isWarm {
             HexMarkPath.draw(in: context, rect: markRect, color: ink, coreColor: palette.warmCore)
         } else {
