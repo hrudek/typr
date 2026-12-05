@@ -4,8 +4,10 @@ import UIKit
 /// space bar and both draw as one keycap split by a sloping seam: an S-shaped line on the
 /// standard design, a slanted soft shadow on the mechanical one. The seam is drawing only:
 /// touches keep the keys' straight frames. A quick tap on the Typr key types a space through
-/// the space bar's own path, a hold dictates (`TyprHoldToTalk`), a swipe down switches to the
-/// minimal keyboard (`TyprKeySwipe`) and any other slide opens the style menu (`HexKeyGesture`).
+/// the space bar's own path, a hold dictates while held (`TyprHoldToTalk`) and sliding up then
+/// locks it (`TyprVoiceLock`). Before the hold, a quick swipe up dictates locked at once, a
+/// swipe down switches to the minimal keyboard, left and right open the style menu, and a
+/// diagonal does nothing (`TyprKeySwipe`).
 struct TyprJoinedSpaceKey: Equatable {
     let space: CGRect
     let typr: CGRect
@@ -214,12 +216,16 @@ extension KeyboardKeyPlaneView {
 /// Typr: a press on a Typr key joined to space, from touch-down to lift. A quick tap types a
 /// space and never reaches the host's `onPress` (which arms in-keyboard dictation and opens the
 /// microphone), so no microphone indicator or paused music: the press is held back until the
-/// hold fires and dictation starts. Let go within `latchWindow` of that start and the dictation
-/// keeps going hands free, as upstream's tap-started one does, until Done; hold on longer and
-/// lifting finishes it (push to talk). A key that isn't joined is upstream's throughout.
+/// hold fires and dictation starts. From then on it is push to talk: lifting finishes the
+/// dictation, however long the hold. Sliding up `lockDistance` while it dictates locks it hands
+/// free (`TyprVoiceLock`), as upstream's tap-started one runs, until Done. A key that isn't
+/// joined is upstream's throughout.
 nonisolated struct TyprHoldToTalk: Equatable, Sendable {
-    /// From dictation starting (the hold firing) to the lift that latches it hands free.
-    static let latchWindow: TimeInterval = 1.0
+    /// The upward slide, after dictation starts, that locks it: about one key row (a 42 to 46 pt
+    /// key plus its gap), so a held finger's drift never locks it while a thumb on the bottom row
+    /// reaches it without leaving the keys. Measured from touch-down, where a still hold can have
+    /// drifted at most upstream's 10 pt slop.
+    static let lockDistance: CGFloat = 50
 
     enum Release: Equatable, Sendable {
         case typeSpace
@@ -231,32 +237,58 @@ nonisolated struct TyprHoldToTalk: Equatable, Sendable {
 
     private var joinsSpace = false
     private var pendingPress: TimeInterval?
-    private var dictationStartedAt: TimeInterval?
+    private var origin: CGPoint = .zero
+    /// The hold fired on a joined key: dictation started and the lock is in reach.
+    private(set) var isDictating = false
+    private(set) var isLocked = false
+    /// How far up towards the lock the finger is, 0 to 1.
+    private(set) var lockProgress: CGFloat = 0
 
     /// The press time to report to `onPress` now, or nil when it is held back for a hold.
-    mutating func touchDown(pressedAt: TimeInterval, joinsSpace: Bool) -> TimeInterval? {
+    mutating func touchDown(pressedAt: TimeInterval, at point: CGPoint, joinsSpace: Bool) -> TimeInterval? {
         self.joinsSpace = joinsSpace
-        dictationStartedAt = nil
+        origin = point
+        isDictating = false
+        isLocked = false
+        lockProgress = 0
         pendingPress = joinsSpace ? pressedAt : nil
         return joinsSpace ? nil : pressedAt
     }
 
-    /// The hold fired at `now` (uptime) and starts dictation: the held-back press, once.
-    mutating func holdFired(at now: TimeInterval) -> TimeInterval? {
-        if joinsSpace { dictationStartedAt = now }
+    /// The hold fired and starts dictation: the held-back press, once.
+    mutating func holdFired() -> TimeInterval? {
+        isDictating = joinsSpace
         defer { pendingPress = nil }
         return pendingPress
     }
 
-    /// What lifting at `now` (uptime) does, when `output` ended the press; nil: upstream's.
-    func release(_ output: HexKeyGesture.Output, at now: TimeInterval) -> Release? {
+    /// A quick swipe up claimed the press: dictation starts locked, with the held-back press.
+    mutating func startLocked() -> TimeInterval? {
+        guard joinsSpace else { return nil }
+        isDictating = true
+        isLocked = true
+        lockProgress = 1
+        defer { pendingPress = nil }
+        return pendingPress
+    }
+
+    /// The finger moved to `point`; true when this move locked the dictation.
+    mutating func moved(to point: CGPoint) -> Bool {
+        guard isDictating, !isLocked else { return false }
+        lockProgress = min(1, max(0, (origin.y - point.y) / Self.lockDistance))
+        isLocked = lockProgress >= 1
+        return isLocked
+    }
+
+    /// What lifting does, when `output` ended the press; nil: upstream's.
+    func release(_ output: HexKeyGesture.Output) -> Release? {
         guard joinsSpace else { return nil }
         switch output {
         case .tap:
             return .typeSpace
         case .release:
-            guard let start = dictationStartedAt else { return nil }
-            return now - start < Self.latchWindow ? .latch : .pushToTalk
+            guard isDictating else { return nil }
+            return isLocked ? .latch : .pushToTalk
         default:
             return nil
         }

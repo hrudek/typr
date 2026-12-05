@@ -280,6 +280,7 @@ final class FullKeyboardView: UIView {
             TyprJoinedSpaceKey.typeSpace(with: self.engine)
         }
         hexKey.onTyprHighlight = { [weak self] in self?.plane.typrKeyPressed = $0 }
+        hexKey.onTyprLock = { [weak self] in self?.typrVoiceLockFeedback() }
         hexKey.onMenuDrag = { [weak self] point in self?.forwardMenuPoint(point, release: false) }
         hexKey.onMenuRelease = { [weak self] point in self?.forwardMenuPoint(point, release: true) }
 
