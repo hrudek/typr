@@ -44,7 +44,7 @@ struct TyprCloudCleanupLogSection: View {
     /// Averages over the listed cleanups.
     private var summary: some View {
         let ready = entries.compactMap(\.readyMS)
-        let cloud = entries.map(\.cloudMS)
+        let cloud = entries.filter { $0.outcome != .skipped }.map(\.cloudMS)
         let changed = entries.filter { $0.outcome == .applied }.count
         var parts: [String] = []
         if !ready.isEmpty {
@@ -88,10 +88,10 @@ struct TyprCloudCleanupEntryRow: View {
                     .foregroundStyle(statusColor)
             }
             texts
-            if case .failed(let detail) = entry.outcome {
-                Text(detail)
+            if let explanation = entry.explanation {
+                Text(explanation)
                     .font(.footnote)
-                    .foregroundStyle(HexTheme.danger)
+                    .foregroundStyle(explanationColor)
                     .textSelection(.enabled)
             }
             Text(timings)
@@ -143,16 +143,22 @@ struct TyprCloudCleanupEntryRow: View {
         case .rejected: return "Reply not used"
         case .timedOut: return "Timed out"
         case .failed: return "Failed"
+        case .skipped: return "Skipped"
         }
     }
 
     private var statusColor: Color {
         switch entry.outcome {
         case .applied: HexTheme.success
-        case .unchanged: HexTheme.textMuted
+        case .unchanged, .skipped: HexTheme.textMuted
         case .rejected, .timedOut: HexTheme.warmMic
         case .failed: HexTheme.danger
         }
+    }
+
+    private var explanationColor: Color {
+        if case .failed = entry.outcome { return HexTheme.danger }
+        return HexTheme.textMuted
     }
 
     private var timings: String {
