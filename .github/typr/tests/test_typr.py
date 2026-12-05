@@ -173,17 +173,23 @@ class OverlayTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     overlay.apply(self.root, self.config)
 
-    def test_research_targets_are_dropped(self):
+    def test_research_targets_and_their_audit_are_dropped(self):
         block = ('  # Internal-only host.\n  HEX{0}Research:\n    sources:\n      - path: ../app/AppIcon.icon\n'
                  '\n    info:\n      properties:\n        CFBundleDisplayName: Hex Research\n')
-        keep = 'targets:\n  HEXMobile:\n    type: application\n'
-        four = keep + ''.join(block.format(n) for n in ('Mobile', 'Keyboard', 'Tests', 'UITests'))
-        self.assertEqual(overlay.drop_research_targets(four + '  HEXLast:\n    type: x\n'),
-                         keep + '  HEXLast:\n    type: x\n')
-        with self.assertRaisesRegex(ValueError, 'research targets: expected 4, found 3'):
-            overlay.drop_research_targets(keep + ''.join(block.format(n) for n in 'ABC'))
+        audit = ('    postBuildScripts:\n      - name: Audit public privacy boundary\n'
+                 '        basedOnDependencyAnalysis: false\n        script: |\n          audit.sh\n')
+        app = 'targets:\n  HEXMobile:\n    type: application\n'
+        scheme = '    scheme:\n      gatherCoverageData: false\n'
+        four = ''.join(block.format(n) for n in ('Mobile', 'Keyboard', 'Tests', 'UITests'))
+        tail = '  HEXLast:\n    type: x\n'
+        self.assertEqual(overlay.drop_research(app + audit + scheme + four + tail), app + scheme + tail)
+        for broken in (app + scheme + four, app + audit + scheme + ''.join(block.format(n) for n in 'ABC')):
+            with self.assertRaisesRegex(ValueError, 'research targets and privacy audit'):
+                overlay.drop_research(broken)
         overlay.apply(self.root, self.config)
-        self.assertNotIn('Research', (self.ios / 'project.yml').read_text())
+        project = (self.ios / 'project.yml').read_text()
+        self.assertNotIn('Research', project)
+        self.assertNotIn('audit-ios-privacy', project)
 
     def test_new_app_group_literal_is_caught(self):
         (self.ios / 'HEXShared/New.swift').write_text('let g = "x"; let h = "group.anomaly.hex.mobile.v2"\n')
