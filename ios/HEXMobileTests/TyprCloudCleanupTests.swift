@@ -312,6 +312,10 @@ final class TyprCloudCleanupTests: XCTestCase {
 
     // MARK: Known words
 
+    private func relevant(_ words: [String], in text: String) -> [String] {
+        TyprKnownWords.Index(words).relevant(in: text)
+    }
+
     private static let rakazoHeard = "Ich arbeite gerade bei unserem GitHub-Issue in der Rakazo Repository."
     private static let rakudoReply = "Ich arbeite gerade bei unserem GitHub-Issue im Rakudo-Repository."
 
@@ -321,48 +325,48 @@ final class TyprCloudCleanupTests: XCTestCase {
         vocabulary.terms = ["OpenCode"]
         defaults.set(try JSONEncoder().encode(["older", "rakazo"]), forKey: LearnedWordsStore.defaultsKey)
         defaults.set(try JSONEncoder().encode(["hallo"]), forKey: LearnedWordsStore.key(for: "de"))
-        XCTAssertEqual(TyprKnownWords.stored(defaults: defaults), ["OpenCode", "rakazo", "older", "hallo"])
+        let index = TyprKnownWords.current(defaults: defaults, journal: nil)
+        XCTAssertEqual(index.relevant(in: "hallo older rakazo OpenCode"), ["OpenCode", "rakazo", "older", "hallo"])
     }
 
     func testKnownWordsKeepsOnlyTheTranscriptsWithinTheCaps() {
         let known = ["rakazo", "github", "Rakudo", "RAKAZO", "repo"]
-        XCTAssertEqual(TyprKnownWords.relevant(known, in: Self.rakazoHeard), ["Rakazo", "GitHub"])
+        XCTAssertEqual(relevant(known, in: Self.rakazoHeard), ["Rakazo", "GitHub"])
 
         let many = (0..<80).map { "wort\($0)" }
-        let capped = TyprKnownWords.relevant(many, in: many.joined(separator: " "))
-        XCTAssertEqual(capped.count, TyprKnownWords.maxWords)
-        XCTAssertEqual(capped.first, "wort0")
+        let capped = relevant(many, in: many.joined(separator: " "))
+        XCTAssertEqual(capped, Array(many.prefix(TyprKnownWords.maxWords)))
 
-        let long = (0..<40).map { "langeswort\($0)abcdefghijklmnopqrst" }
-        let byBytes = TyprKnownWords.relevant(long, in: long.joined(separator: " "))
-        XCTAssertLessThan(byBytes.count, long.count)
-        XCTAssertLessThanOrEqual(byBytes.joined(separator: ", ").utf8.count, TyprKnownWords.maxBytes)
+        // 31 + 9 × 33 + 20 × 34 = 1008 bytes; the next long word passes 1 KB, "kurz" (6) still fits.
+        let long = (0..<40).map { "langeswort\($0)abcdefghijklmnopqrst" } + ["kurz"]
+        let byBytes = relevant(long, in: long.joined(separator: " "))
+        XCTAssertEqual(byBytes, Array(long.prefix(30)) + ["kurz"])
+        XCTAssertEqual(byBytes.joined(separator: ", ").utf8.count, 1014)
     }
 
     func testKnownWordsMatchWholeWordsInAnyCaseAndPunctuation() {
         let heard = "Das Rakazo-Repository, dann Rakazo, über ÜBER-Straße und open code heute; nicht opencode."
-        XCTAssertEqual(TyprKnownWords.relevant(["rakazo"], in: heard), ["Rakazo"])
-        XCTAssertEqual(TyprKnownWords.relevant(["Rakudo", "Rakaz", "Rakazo-Repositorys"], in: heard), [])
-        XCTAssertEqual(TyprKnownWords.relevant(["über"], in: heard), ["über"])
-        XCTAssertEqual(TyprKnownWords.relevant(["straße"], in: heard), ["Straße"])
-        XCTAssertEqual(TyprKnownWords.relevant(["Open Code"], in: heard), ["open code"])
-        XCTAssertEqual(TyprKnownWords.relevant(["Open-Code"], in: heard), ["open code"])
-        XCTAssertEqual(TyprKnownWords.relevant(["code heute nicht"], in: heard), ["code heute; nicht"])
-        XCTAssertEqual(TyprKnownWords.relevant(["code morgen"], in: heard), [])
-        XCTAssertEqual(TyprKnownWords.relevant(["OpenCode"], in: heard), ["opencode"])
-        XCTAssertEqual(TyprKnownWords.relevant(["opencode", "--", "RAKAZO", "rakazo", "das"], in: heard),
+        XCTAssertEqual(relevant(["rakazo"], in: heard), ["Rakazo"])
+        XCTAssertEqual(relevant(["Rakudo", "Rakaz", "Rakazo-Repositorys"], in: heard), [])
+        XCTAssertEqual(relevant(["über"], in: heard), ["über"])
+        XCTAssertEqual(relevant(["straße"], in: heard), ["Straße"])
+        XCTAssertEqual(relevant(["Open Code"], in: heard), ["open code"])
+        XCTAssertEqual(relevant(["Open-Code"], in: heard), ["open code"])
+        XCTAssertEqual(relevant(["code heute nicht"], in: heard), ["code heute; nicht"])
+        XCTAssertEqual(relevant(["code morgen"], in: heard), [])
+        XCTAssertEqual(relevant(["OpenCode"], in: heard), ["opencode"])
+        XCTAssertEqual(relevant(["opencode", "--", "RAKAZO", "rakazo", "das"], in: heard),
                        ["opencode", "Rakazo", "Das"])
-        XCTAssertEqual(TyprKnownWords.relevant([], in: heard), [])
-        XCTAssertEqual(TyprKnownWords.relevant(["rakazo"], in: ""), [])
+        XCTAssertEqual(relevant([], in: heard), [])
+        XCTAssertEqual(relevant(["rakazo"], in: ""), [])
     }
 
-    func testKnownWordsIndexAnswersLikeTheWordList() {
+    func testKnownWordsFindsWordsAndPhrasesInTheirListOrder() {
         let words = ["rakazo", "Open Code", "github", "Rakudo", "repo", "issue"]
-        let index = TyprKnownWords.Index(words)
-        for text in [Self.rakazoHeard, Self.rakudoReply, "open code on GitHub", "nothing known here", ""] {
-            XCTAssertEqual(index.relevant(in: text), TyprKnownWords.relevant(words, in: text), text)
-        }
-        XCTAssertEqual(index.relevant(in: Self.rakazoHeard), ["Rakazo", "GitHub", "Issue"])
+        XCTAssertEqual(relevant(words, in: Self.rakazoHeard), ["Rakazo", "GitHub", "Issue"])
+        XCTAssertEqual(relevant(words, in: Self.rakudoReply), ["GitHub", "Rakudo", "Issue"])
+        XCTAssertEqual(relevant(words, in: "Issue: open code on GitHub"), ["open code", "GitHub", "Issue"])
+        XCTAssertEqual(relevant(words, in: "nothing known here"), [])
     }
 
     func testKnownWordsFindsOneWordAmongThousands() {
@@ -459,7 +463,7 @@ final class TyprCloudCleanupTests: XCTestCase {
     func testRejectsAReplyThatChangedALearnedWord() async {
         let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(Self.rakudoReply)))
         let result = await cleaner.attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k",
-                                           knownWords: ["older", "rakazo"])
+                                           known: TyprKnownWords.Index(["older", "rakazo"]))
         XCTAssertEqual(result.text, Self.rakazoHeard)
         XCTAssertEqual(result.outcome, .rejected)
         XCTAssertEqual(result.reason, "Learned-word guard: “Rakazo” was changed.")
@@ -469,7 +473,7 @@ final class TyprCloudCleanupTests: XCTestCase {
 
         let kept = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(
             "Ich arbeite gerade bei unserem GitHub-Issue im Rakazo-Repository."
-        ))).attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k", knownWords: ["rakazo"])
+        ))).attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k", known: TyprKnownWords.Index(["rakazo"]))
         XCTAssertEqual(kept.outcome, .applied)
         XCTAssertNil(kept.reason)
     }

@@ -12,7 +12,9 @@ nonisolated enum TyprKnownWords {
     static let journalFileName = "typing-journal.json"
 
     /// Every stored word as a lookup, rebuilt only when a store changed since the last call:
-    /// `stored(defaults:)`, then the meant words of learned dictation fixes (`journal`).
+    /// custom vocabulary while it is on, then the words autocorrect learned to leave alone
+    /// (`LearnedWordsStore`: the shared list and every language's own), then the meant words
+    /// of learned dictation fixes (`journal`), each newest first.
     static func current(
         defaults: UserDefaults? = UserDefaults(suiteName: KeyboardBridge.appGroup),
         journal: URL? = FileManager.default
@@ -34,13 +36,6 @@ nonisolated enum TyprKnownWords {
         }
     }
 
-    /// Custom vocabulary while it is on, then the words autocorrect learned to leave alone
-    /// (`LearnedWordsStore`: the shared list and every language's own), newest first.
-    static func stored(defaults: UserDefaults? = UserDefaults(suiteName: KeyboardBridge.appGroup)) -> [String] {
-        guard let defaults else { return [] }
-        return StoreVersion(defaults: defaults).words
-    }
-
     /// The meant spellings of the learned dictation fixes Hex applies (every language's,
     /// without the ones switched off in Typing insights), newest first; empty while Learn how
     /// I type is off.
@@ -52,12 +47,6 @@ nonisolated enum TyprKnownWords {
             : snapshot.learnedDictationFixes
         let disabled = settings.disabledDictationFixes
         return fixes.filter { !disabled.contains($0.id) }.map(\.meant).reversed()
-    }
-
-    /// The known words `text` contains as whole words, ignoring case, spelled as in `text`:
-    /// each once, in the order given, at most `maxWords` and `maxBytes` of them.
-    static func relevant(_ words: [String], in text: String) -> [String] {
-        Index(words).relevant(in: text)
     }
 
     /// The prompt line that lists `words`, or nil without any.
@@ -95,7 +84,8 @@ nonisolated enum TyprKnownWords {
             }
         }
 
-        /// `TyprKnownWords.relevant(_:in:)` for the indexed words.
+        /// The indexed words `text` contains as whole words, ignoring case, spelled as in
+        /// `text`: each once, in the order given, at most `maxWords` and `maxBytes` of them.
         func relevant(in text: String) -> [String] {
             guard !byFirstKey.isEmpty else { return [] }
             let heard = TyprKnownWords.tokens(in: text)

@@ -103,24 +103,13 @@ nonisolated struct TyprCloudCleaner: Sendable {
 
     /// The text to use, the provider's reply when there was one, how the attempt ended (nil
     /// when nothing was sent: an empty text or a cancelled dictation), and why it left the
-    /// text as heard. A reply that lost one of the `knownWords` in the text is rejected.
+    /// text as heard. A reply that lost one of the `known` words in the text is rejected.
     func attempt(
         _ text: String,
         provider: TyprCloudProvider,
         model: String,
         apiKey: String,
-        knownWords: [String] = []
-    ) async -> (text: String, reply: String?, outcome: TyprCloudCleanupEntry.Outcome?, reason: String?) {
-        await attempt(text, provider: provider, model: model, apiKey: apiKey, known: TyprKnownWords.Index(knownWords))
-    }
-
-    /// `attempt` with the known words already indexed.
-    func attempt(
-        _ text: String,
-        provider: TyprCloudProvider,
-        model: String,
-        apiKey: String,
-        known index: TyprKnownWords.Index
+        known index: TyprKnownWords.Index = TyprKnownWords.Index([])
     ) async -> (text: String, reply: String?, outcome: TyprCloudCleanupEntry.Outcome?, reason: String?) {
         let original = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !original.isEmpty, !Task.isCancelled else { return (text, nil, nil, nil) }
@@ -217,7 +206,7 @@ nonisolated struct TyprCloudCleaner: Sendable {
         }
     }
 
-    /// `knownWords` are the learned spellings the transcript contains (`TyprKnownWords.relevant`).
+    /// `knownWords` are the learned spellings the transcript contains (`TyprKnownWords.Index.relevant`).
     static func cleanupRequest(
         _ text: String,
         provider: TyprCloudProvider,
