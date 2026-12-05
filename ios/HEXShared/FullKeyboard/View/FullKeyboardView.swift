@@ -597,7 +597,8 @@ final class FullKeyboardView: UIView {
     /// With two or more languages the space bar names the keyboard's; otherwise, with Full
     /// Access, the dictation language's.
     private func refreshSpaceLabel() {
-        plane.spaceLabel = TyprSpaceLanguageCode.spaceLabel(languages, model: model)
+        plane.spaceLabel = languages.spaceLabel ?? (model.hasFullAccess ? model.languageSummary : nil)
+        plane.typrSpaceCode = TyprSpaceLanguageCode.spaceLabel(languages, model: model)
     }
 
     /// Fixtures pin where the Hex key sits; otherwise Settings › Keyboard › Hex key.

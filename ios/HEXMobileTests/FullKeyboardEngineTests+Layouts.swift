@@ -116,15 +116,15 @@ extension FullKeyboardEngineTests {
         model.automaticLanguage = "en-US"
         model.languageChoices = ["nb-NO", "en-US"]
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
 
         model.dictationLanguage = "nb-NO"
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(view.plane.spaceLabel, "NB")
+        XCTAssertEqual(view.plane.spaceLabel, "Norsk")
 
         model.dictationLanguage = "ru-RU"
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(view.plane.spaceLabel, "RU")
+        XCTAssertEqual(view.plane.spaceLabel, "Русский")
 
         model.hasFullAccess = false
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))

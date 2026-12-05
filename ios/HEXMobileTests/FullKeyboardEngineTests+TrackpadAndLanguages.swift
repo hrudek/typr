@@ -210,7 +210,7 @@ extension FullKeyboardEngineTests {
         view.layoutIfNeeded()
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .polish)
-        XCTAssertEqual(view.plane.spaceLabel, "PL")
+        XCTAssertEqual(view.plane.spaceLabel, "Polski")
         XCTAssertEqual(view.engine.autocorrect.decoder?.model.language, "pl", "Polish reads its own typing model")
         XCTAssertEqual(settings.keyboardDictationLanguage(), "pl-PL")
         XCTAssertEqual(picked, [], "Automatic already follows")
@@ -249,7 +249,7 @@ extension FullKeyboardEngineTests {
         }
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .english)
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
     }
 
     /// Settings › Keyboard › Languages with English and Ukrainian: the space bar says
@@ -272,7 +272,7 @@ extension FullKeyboardEngineTests {
         view.layoutIfNeeded()
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .ukrainian)
-        XCTAssertEqual(view.plane.spaceLabel, "UK")
+        XCTAssertEqual(view.plane.spaceLabel, "Українська")
         XCTAssertNil(view.engine.partnerLanguage)
         XCTAssertNil(view.engine.autocorrect.decoder, "no Ukrainian typing model: the dictionary engine")
         XCTAssertEqual(settings.keyboardDictationLanguage(), "uk-UA")
@@ -302,7 +302,7 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(field.text, "сімʼяґї’")
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .english)
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
     }
 
     /// On iOS 26 Ukrainian is the system keyboard's eleven-key rows: ї comes from a held і, ґ
@@ -382,7 +382,7 @@ extension FullKeyboardEngineTests {
         view.layoutIfNeeded()
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .greek)
-        XCTAssertEqual(view.plane.spaceLabel, "EL")
+        XCTAssertEqual(view.plane.spaceLabel, "Ελληνικά")
         XCTAssertNil(view.engine.partnerLanguage)
         XCTAssertNil(view.engine.autocorrect.decoder, "no Greek typing model: the dictionary engine")
         XCTAssertEqual(settings.keyboardDictationLanguage(), "el-GR")
@@ -425,7 +425,7 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(Array(field.text.unicodeScalars.suffix(4)).map(\.value), [0x00B4, 0x03C1, 0x00B4, 0x03C2])
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .english)
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
         press("s")
         XCTAssertEqual(field.text, "καλημέραλόγοσιΐ´ρ´ςs", "English's s is never a final sigma")
         // Greek's ; ends a sentence: the strip offers sentence starters after it, not clause ones.
@@ -456,7 +456,7 @@ extension FullKeyboardEngineTests {
         view.engine.autocorrect.isEnabled = false
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .czech)
-        XCTAssertEqual(view.plane.spaceLabel, "CS")
+        XCTAssertEqual(view.plane.spaceLabel, "Čeština")
         XCTAssertNil(view.engine.autocorrect.decoder, "no Czech typing model: the dictionary engine")
         XCTAssertEqual(settings.keyboardDictationLanguage(), "cs-CZ")
         XCTAssertEqual(picked, [], "Automatic already follows")
@@ -509,7 +509,7 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(KeyboardLanguage.czech.letterRows(.qwerty)[2].last, "ˇ")
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .english)
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
         XCTAssertNil(view.engine.layout.key(.character("ˇ")), "English has no ˇ key")
     }
 
@@ -532,7 +532,7 @@ extension FullKeyboardEngineTests {
         view.engine.autocorrect.isEnabled = false
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .slovak)
-        XCTAssertEqual(view.plane.spaceLabel, "SK")
+        XCTAssertEqual(view.plane.spaceLabel, "Slovenčina")
         XCTAssertNil(view.engine.autocorrect.decoder, "no Slovak typing model")
         XCTAssertEqual(settings.keyboardDictationLanguage(), "sk-SK")
         var id = 700
@@ -601,7 +601,7 @@ extension FullKeyboardEngineTests {
         view.engine.autocorrect.isEnabled = false
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .hungarian)
-        XCTAssertEqual(view.plane.spaceLabel, "HU")
+        XCTAssertEqual(view.plane.spaceLabel, "Magyar")
         XCTAssertNil(view.engine.autocorrect.decoder, "no Hungarian typing model: the dictionary engine")
         XCTAssertEqual(settings.keyboardDictationLanguage(), "hu-HU")
         XCTAssertEqual(KeyboardLanguage.hungarian.letterRows[0], Array("qwertzuiop").map(String.init))
@@ -659,7 +659,7 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(field.text, "Köszönöm szépen találkozunk holnap idő f", "delete takes ű whole")
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .english)
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
         XCTAssertEqual(view.engine.layout.key(.character("y"))?.row, 0, "English is QWERTY again")
     }
 
@@ -683,7 +683,7 @@ extension FullKeyboardEngineTests {
         view.engine.autocorrect.isEnabled = false
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .dutch)
-        XCTAssertEqual(view.plane.spaceLabel, "NL")
+        XCTAssertEqual(view.plane.spaceLabel, "Nederlands")
         XCTAssertNil(view.engine.autocorrect.decoder, "no Dutch typing model: the dictionary engine")
         XCTAssertEqual(settings.keyboardDictationLanguage(), "nl-NL")
         XCTAssertEqual(view.engine.layout.key(.character("y"))?.row, 0, "QWERTY")
@@ -729,7 +729,7 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(field.text, "ideeën zijn geïnteresseerd in België víj́f")
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .english)
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
         XCTAssertNil(AccentCatalog.options(for: "j", uppercase: false, language: view.engine.language), "English holds nothing on J")
     }
 
@@ -752,7 +752,7 @@ extension FullKeyboardEngineTests {
         }
         XCTAssertEqual(view.engine.language, .english)
         XCTAssertTrue(view.engine.switchesLanguage)
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
         XCTAssertEqual(view.engine.partnerLanguage, .french)
 
         view.switchLanguage(by: 1)
@@ -760,7 +760,7 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(firstLetter(), "a", "AZERTY")
         XCTAssertEqual(view.engine.autocorrect.language, .french)
         XCTAssertEqual(view.engine.partnerLanguage, .english)
-        XCTAssertEqual(view.plane.spaceLabel, "FR")
+        XCTAssertEqual(view.plane.spaceLabel, "Français")
         XCTAssertEqual(settings.currentKeyboardLanguage, .french)
 
         settings.supportedDictationLanguages = ["en-US", "fr-FR", "ru-RU"]
@@ -779,7 +779,7 @@ extension FullKeyboardEngineTests {
         XCTAssertEqual(view.engine.language, .russian)
         XCTAssertEqual(firstLetter(), "й")
         XCTAssertNil(view.engine.partnerLanguage, "Cyrillic has no bilingual partner")
-        XCTAssertEqual(view.plane.spaceLabel, "RU")
+        XCTAssertEqual(view.plane.spaceLabel, "Русский")
         XCTAssertEqual(picked, [nil], "Switch dictation too: back to Automatic, which follows")
         settings.dictationLanguage = nil
         XCTAssertEqual(settings.keyboardDictationLanguage(), "ru-RU")
@@ -823,11 +823,11 @@ extension FullKeyboardEngineTests {
             return view.engine.openAccentMenuIfEligible(forTouch: 90) ? view.engine.activeAccentMenu?.options : nil
         }
         XCTAssertEqual(row2(), ["a", "s", "d", "f", "g", "h", "j", "k", "l"])
-        XCTAssertEqual(view.plane.spaceLabel, "EN")
+        XCTAssertEqual(view.plane.spaceLabel, "English")
 
         view.switchLanguage(by: 1)
         XCTAssertEqual(view.engine.language, .spanish)
-        XCTAssertEqual(view.plane.spaceLabel, "ES")
+        XCTAssertEqual(view.plane.spaceLabel, "Español")
         XCTAssertEqual(view.engine.autocorrect.language, .spanish)
         XCTAssertEqual(view.engine.partnerLanguage, .english)
         XCTAssertEqual(row2(), ["a", "s", "d", "f", "g", "h", "j", "k", "l"], "no ñ key beside English")
