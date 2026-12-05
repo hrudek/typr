@@ -60,8 +60,67 @@ nonisolated struct TyprCloudCleanupEntry: Codable, Equatable, Identifiable, Send
         case .rejected: reason ?? TyprCloudCleanupReason.guarded
         case .timedOut: reason ?? TyprCloudCleanupReason.timedOut(TyprCloudCleaner.timeBudget)
         case .failed(let detail): reason ?? detail
-        case .skipped: reason
+        case .skipped: reason ?? TyprCloudCleanupReason.skipped
         }
+    }
+
+    /// Whether a request went to the provider; a skipped cleanup sent none.
+    var sentRequest: Bool { outcome != .skipped }
+
+    /// The entry's timings line; a skipped cleanup has no cloud time (its explanation says
+    /// why), so it shows only the ready time, or nothing without one.
+    var timings: String? {
+        let ready = readyMS.map(TyprCloudCleanupStats.seconds)
+        guard sentRequest else { return ready.map { "Ready \($0)" } }
+        let cloud = TyprCloudCleanupStats.seconds(cloudMS)
+        guard let ready, let readyMS else { return "Cloud \(cloud)" }
+        return "Ready \(ready) · Cloud +\(cloud) · Total \(TyprCloudCleanupStats.seconds(readyMS + cloudMS))"
+    }
+}
+
+/// The log's summary. Only cleanups that sent a request count as cleanups the cloud could
+/// change and as cloud times; skipped ones are counted apart.
+nonisolated struct TyprCloudCleanupStats: Equatable, Sendable {
+    /// Cleanups that sent a request.
+    var sent: Int
+    /// Of those, the ones whose cleaned text went in.
+    var changed: Int
+    var skipped: Int
+    /// Over every entry that knows it, skipped ones included: the text was ready either way.
+    var averageReadyMS: Int?
+    /// Over the cleanups that sent a request.
+    var averageCloudMS: Int?
+
+    init(_ entries: [TyprCloudCleanupEntry]) {
+        let sentEntries = entries.filter(\.sentRequest)
+        sent = sentEntries.count
+        changed = sentEntries.filter { $0.outcome == .applied }.count
+        skipped = entries.count - sent
+        averageReadyMS = Self.average(entries.compactMap(\.readyMS))
+        averageCloudMS = Self.average(sentEntries.map(\.cloudMS))
+    }
+
+    /// "Average: Ready 0.4 s · Cloud +1.2 s", or nil without any time.
+    var averageLine: String? {
+        var parts: [String] = []
+        if let averageReadyMS { parts.append("Ready \(Self.seconds(averageReadyMS))") }
+        if let averageCloudMS { parts.append("Cloud +\(Self.seconds(averageCloudMS))") }
+        return parts.isEmpty ? nil : "Average: " + parts.joined(separator: " · ")
+    }
+
+    /// "2 of 5 changed by the cloud · 1 skipped"; "1 skipped, none sent" when nothing went out.
+    var countLine: String {
+        guard sent > 0 else { return "\(skipped) skipped, none sent" }
+        let counted = "\(changed) of \(sent) changed by the cloud"
+        return skipped > 0 ? counted + " · \(skipped) skipped" : counted
+    }
+
+    static func seconds(_ milliseconds: Int) -> String {
+        String(format: "%.1f s", Double(milliseconds) / 1000)
+    }
+
+    private static func average(_ values: [Int]) -> Int? {
+        values.isEmpty ? nil : values.reduce(0, +) / values.count
     }
 }
 
@@ -70,6 +129,8 @@ nonisolated enum TyprCloudCleanupReason {
     static let identical = "The model returned identical text."
     /// A rejection logged before reasons were kept.
     static let guarded = "A guard turned the reply down."
+    /// A skip logged without its reason.
+    static let skipped = "Skipped: nothing was sent."
 
     /// `TranscriptCleanupGuard.rejection`'s reason, such as "a number changed".
     static func transcriptGuard(_ rejection: String) -> String {

@@ -44,7 +44,7 @@ nonisolated struct TyprCloudCleaner: Sendable {
     /// nil while cloud cleanup is off, has no API key (as in a keyboard without Full Access),
     /// or the style is Verbatim: the caller's own cleanup runs then. Otherwise the cleaned
     /// text, or `text` unchanged when the cleanup fails. `since` is when the recording ended,
-    /// for the log's timings. `knownWords` (default: `TyprKnownWords.stored()`) are the
+    /// for the log's timings. `knownWords` (default: `TyprKnownWords.current()`) are the
     /// spellings the reply must keep.
     func cleanIfEnabled(
         _ text: String,
@@ -81,7 +81,7 @@ nonisolated struct TyprCloudCleaner: Sendable {
         }
         let result = await attempt(
             text, provider: provider, model: model, apiKey: key,
-            knownWords: knownWords ?? TyprKnownWords.stored()
+            known: knownWords.map(TyprKnownWords.Index.init) ?? TyprKnownWords.current()
         )
         if let outcome = result.outcome {
             record(outcome, reply: result.reply, reason: result.reason)
@@ -111,9 +111,20 @@ nonisolated struct TyprCloudCleaner: Sendable {
         apiKey: String,
         knownWords: [String] = []
     ) async -> (text: String, reply: String?, outcome: TyprCloudCleanupEntry.Outcome?, reason: String?) {
+        await attempt(text, provider: provider, model: model, apiKey: apiKey, known: TyprKnownWords.Index(knownWords))
+    }
+
+    /// `attempt` with the known words already indexed.
+    func attempt(
+        _ text: String,
+        provider: TyprCloudProvider,
+        model: String,
+        apiKey: String,
+        known index: TyprKnownWords.Index
+    ) async -> (text: String, reply: String?, outcome: TyprCloudCleanupEntry.Outcome?, reason: String?) {
         let original = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !original.isEmpty, !Task.isCancelled else { return (text, nil, nil, nil) }
-        let known = TyprKnownWords.relevant(knownWords, in: original)
+        let known = index.relevant(in: original)
         let request = Self.cleanupRequest(original, provider: provider, model: model, apiKey: apiKey, knownWords: known)
         let send = self.send
         let answer = await Self.within(budget) { () async -> Answer in
