@@ -91,13 +91,13 @@ final class TyprRewriteMeasureTests: XCTestCase {
     }
 
     /// Reads the whole field from its middle, replaces it, undoes it, and prints the timings.
-    private static func withoutFiller(_ text: String) -> String {
+    nonisolated private static func withoutFiller(_ text: String) -> String {
         text.replacingOccurrences(of: "ähm, ", with: "").replacingOccurrences(of: "um, ", with: "")
             .replacingOccurrences(of: "the the", with: "the")
     }
 
     /// Every word changed: the sentences reversed, so the diff saves nothing.
-    private static func reworded(_ text: String) -> String {
+    nonisolated private static func reworded(_ text: String) -> String {
         String(text.split(separator: " ").reversed().joined(separator: " ").prefix(text.count * 2 / 3))
     }
 
