@@ -41,31 +41,22 @@ struct TyprCloudCleanupLogSection: View {
             .padding(.horizontal, 16)
     }
 
-    /// Averages over the listed cleanups.
+    /// Averages and counts over the listed cleanups (`TyprCloudCleanupStats`).
     private var summary: some View {
-        let ready = entries.compactMap(\.readyMS)
-        let cloud = entries.map(\.cloudMS)
-        let changed = entries.filter { $0.outcome == .applied }.count
-        var parts: [String] = []
-        if !ready.isEmpty {
-            parts.append("Ready \(Self.seconds(ready.reduce(0, +) / ready.count))")
-        }
-        parts.append("Cloud +\(Self.seconds(cloud.reduce(0, +) / max(cloud.count, 1)))")
+        let stats = TyprCloudCleanupStats(entries)
         return VStack(alignment: .leading, spacing: 2) {
-            Text("Average: " + parts.joined(separator: " · "))
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(HexTheme.textBase)
-            Text("\(changed) of \(entries.count) changed by the cloud")
+            if let average = stats.averageLine {
+                Text(average)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(HexTheme.textBase)
+            }
+            Text(stats.countLine)
                 .font(.footnote)
                 .foregroundStyle(HexTheme.textMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-    }
-
-    static func seconds(_ milliseconds: Int) -> String {
-        String(format: "%.1f s", Double(milliseconds) / 1000)
     }
 }
 
@@ -88,15 +79,17 @@ struct TyprCloudCleanupEntryRow: View {
                     .foregroundStyle(statusColor)
             }
             texts
-            if case .failed(let detail) = entry.outcome {
-                Text(detail)
+            if let explanation = entry.explanation {
+                Text(explanation)
                     .font(.footnote)
-                    .foregroundStyle(HexTheme.danger)
+                    .foregroundStyle(explanationColor)
                     .textSelection(.enabled)
             }
-            Text(timings)
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(HexTheme.textMuted)
+            if let timings = entry.timings {
+                Text(timings)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(HexTheme.textMuted)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -143,23 +136,22 @@ struct TyprCloudCleanupEntryRow: View {
         case .rejected: return "Reply not used"
         case .timedOut: return "Timed out"
         case .failed: return "Failed"
+        case .skipped: return "Skipped"
         }
     }
 
     private var statusColor: Color {
         switch entry.outcome {
         case .applied: HexTheme.success
-        case .unchanged: HexTheme.textMuted
+        case .unchanged, .skipped: HexTheme.textMuted
         case .rejected, .timedOut: HexTheme.warmMic
         case .failed: HexTheme.danger
         }
     }
 
-    private var timings: String {
-        let cloud = TyprCloudCleanupLogSection.seconds(entry.cloudMS)
-        guard let ready = entry.readyMS else { return "Cloud \(cloud)" }
-        return "Ready \(TyprCloudCleanupLogSection.seconds(ready)) · Cloud +\(cloud) · "
-            + "Total \(TyprCloudCleanupLogSection.seconds(ready + entry.cloudMS))"
+    private var explanationColor: Color {
+        if case .failed = entry.outcome { return HexTheme.danger }
+        return HexTheme.textMuted
     }
 
     /// The words joined by spaces, the changed ones in `color`.

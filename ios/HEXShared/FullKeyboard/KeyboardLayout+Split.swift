@@ -141,6 +141,7 @@ extension KeyboardLayout {
         if commaPeriodKeys {
             Self.addSplitCommaPeriodKeys(to: &drawn, keyWidth: G.keyWidth, gap: G.gap, comma: !noCommaKey)
         }
+        TyprJoinedBottomRow.arrange(&drawn, right: right, keyWidth: G.keyWidth, gap: G.gap)
 
         // Touch targets: each half tiles from its side to half a gap past its inner key; the
         // middle between the halves is no key's.
