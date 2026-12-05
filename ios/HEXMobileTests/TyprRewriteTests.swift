@@ -440,8 +440,10 @@ final class TyprRewriteControllerTests: XCTestCase {
         controller.onChange = { if let notice = controller.notice { seen.append(notice) } }
         await controller.start(target: field, rewrite: { _ in .rewritten("Rewritten.") })?.value
         XCTAssertEqual(field.text, "Keep. Rewritten. Keep.")
-        XCTAssertEqual(seen.last?.detail, TyprRewrite.Message.selection)
-        XCTAssertEqual(seen.last?.button, TyprRewrite.Message.cancel)
+        XCTAssertTrue(seen.contains { $0.detail == TyprRewrite.Message.selection && $0.button == TyprRewrite.Message.cancel },
+                      "while it waits: what it rewrites, and Cancel")
+        XCTAssertEqual(seen.last?.detail, TyprRewrite.Message.puttingIn)
+        XCTAssertEqual(seen.last?.button, "", "no Cancel once it edits")
     }
 
     func testParagraphFallbackSaysSoWithUndo() async throws {
