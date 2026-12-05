@@ -284,22 +284,70 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         gesture.touchDown(at: origin)
         swipe.begin(at: origin)
         XCTAssertNil(hold.touchDown(pressedAt: 1, at: origin, joinsSpace: true))
-        XCTAssertEqual(swipe.decide(at: CGPoint(x: 20, y: 50), state: gesture.state), .claim)
+        XCTAssertEqual(swipe.decide(at: CGPoint(x: 20, y: 50), state: gesture.state, joinsSpace: true), .claim)
         gesture.cancel()
         XCTAssertNil(hold.release(gesture.touchUp()), "the claimed press types nothing")
     }
 
+    func testQuickSwipeUpDictatesLockedWithoutTheHold() {
+        let up = TyprKeySwipe.minUpDistance
+        XCTAssertEqual(up, 40)
+        for end in [CGPoint(x: 0, y: -up), CGPoint(x: 20, y: -up), CGPoint(x: -6, y: -90)] {
+            var gesture = HexKeyGesture()
+            var swipe = TyprKeySwipe()
+            var hold = TyprHoldToTalk()
+            gesture.touchDown(at: .zero)
+            swipe.begin(at: .zero)
+            XCTAssertNil(hold.touchDown(pressedAt: 42, at: .zero, joinsSpace: true))
+            XCTAssertEqual(swipe.decide(at: CGPoint(x: end.x / 2, y: -up / 2), state: gesture.state, joinsSpace: true), .wait,
+                           "no menu on the way up")
+            XCTAssertEqual(swipe.decide(at: end, state: gesture.state, joinsSpace: true), .lock, "\(end)")
+            gesture.cancel()
+            XCTAssertEqual(hold.startLocked(), 42, "the held-back press, at once, with no holdDuration")
+            XCTAssertTrue(hold.isDictating)
+            XCTAssertTrue(hold.isLocked)
+            XCTAssertEqual(gesture.holdElapsed(), .ignored, "the hold timer never fires on top")
+            XCTAssertNil(hold.release(gesture.touchUp()), "the lift finishes nothing: Done does")
+        }
+    }
+
+    func testSmallUpwardSlipStillTypesASpace() {
+        for dy in [HexKeyGesture.slop + 1, 25, TyprKeySwipe.minUpDistance - 1] as [CGFloat] {
+            var swipe = TyprKeySwipe()
+            swipe.begin(at: .zero)
+            XCTAssertEqual(swipe.decide(at: CGPoint(x: 0, y: -dy), state: .pressing, joinsSpace: true), .wait, "\(dy)")
+            let (output, release, reported) = press(joinsSpace: true, holdFor: nil)
+            XCTAssertEqual(output, .tap)
+            XCTAssertEqual(release, .typeSpace, "a slip of \(dy) pt")
+            XCTAssertEqual(reported, [], "no microphone")
+        }
+    }
+
+    func testUpOnAKeyNotJoinedOpensTheMenu() {
+        var swipe = TyprKeySwipe()
+        swipe.begin(at: .zero)
+        XCTAssertEqual(swipe.decide(at: CGPoint(x: 0, y: -60), state: .pressing), .upstream)
+    }
+
     func testOtherSlidesOpenTheMenu() {
-        for (dx, dy) in [(-30, 0), (30, 0), (0, -30), (30, 30), (-30, 30)] as [(CGFloat, CGFloat)] {
+        let slides: [(CGFloat, CGFloat)] = [(-30, 0), (30, 0), (30, -30), (-30, -30), (25, -40), (30, 30), (-30, 30)]
+        for (dx, dy) in slides {
             var swipe = TyprKeySwipe()
             swipe.begin(at: .zero)
             let point = CGPoint(x: dx, y: dy)
-            XCTAssertEqual(swipe.decide(at: point, state: .pressing), .upstream, "\(dx), \(dy)")
+            XCTAssertEqual(swipe.decide(at: point, state: .pressing, joinsSpace: true), .upstream, "\(dx), \(dy)")
             let (output, release, reported) = press(joinsSpace: true, holdFor: nil, moveTo: point)
             XCTAssertEqual(output, .releaseMenu, "\(dx), \(dy)")
             XCTAssertNil(release)
             XCTAssertEqual(reported, [])
         }
+    }
+
+    func testLockAfterALongPushToTalk() {
+        let (output, release, reported) = press(joinsSpace: true, holdFor: 30, slideTo: [CGPoint(x: 0, y: -TyprHoldToTalk.lockDistance)])
+        XCTAssertEqual(output, .release)
+        XCTAssertEqual(release, .latch, "30 s in, a slide up still locks")
+        XCTAssertEqual(reported, [42])
     }
 
     // MARK: - Tap types space through the space bar's path

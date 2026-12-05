@@ -3,6 +3,7 @@ import UIKit
 /// Typr: the joined Typr key's voice lock. Once a hold dictates (`TyprHoldToTalk`), a lock
 /// stands above the key; sliding up `TyprHoldToTalk.lockDistance` fills it, and reaching the
 /// top locks the dictation hands free with a success haptic, so lifting no longer finishes it.
+/// A quick swipe up from rest (`TyprKeySwipe`) starts the dictation already locked.
 @MainActor
 extension HexKeyControl {
     /// The hold fired: show the lock, when the hold dictates on a joined key. The lock goes in
@@ -14,6 +15,14 @@ extension HexKeyControl {
         if hint.superview !== host { host.addSubview(hint) } else { host.bringSubviewToFront(hint) }
         let cap = convert(keycapFrame == .zero ? bounds : keycapFrame, to: host)
         hint.show(above: cap, palette: palette)
+    }
+
+    func typrVoiceLockStartedLocked() {
+        if let at = typrHold.startLocked() { onPress?(at) }
+        onHold?()
+        typrVoiceLockBegan()
+        typrLockHint?.update(progress: 1, locked: true)
+        onTyprLock?()
     }
 
     func typrVoiceLockMoved(to point: CGPoint) {

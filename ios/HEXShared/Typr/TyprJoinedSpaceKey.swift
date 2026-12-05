@@ -5,8 +5,9 @@ import UIKit
 /// standard design, a slanted soft shadow on the mechanical one. The seam is drawing only:
 /// touches keep the keys' straight frames. A quick tap on the Typr key types a space through
 /// the space bar's own path, a hold dictates while held (`TyprHoldToTalk`) and sliding up then
-/// locks it (`TyprVoiceLock`). Before the hold, a swipe down switches to the minimal keyboard
-/// (`TyprKeySwipe`) and any other slide opens the style menu (`HexKeyGesture`).
+/// locks it (`TyprVoiceLock`). Before the hold, a quick swipe up dictates locked at once and a
+/// swipe down switches to the minimal keyboard (`TyprKeySwipe`); any other slide opens the
+/// style menu (`HexKeyGesture`).
 struct TyprJoinedSpaceKey: Equatable {
     let space: CGRect
     let typr: CGRect
@@ -257,6 +258,16 @@ nonisolated struct TyprHoldToTalk: Equatable, Sendable {
     /// The hold fired and starts dictation: the held-back press, once.
     mutating func holdFired() -> TimeInterval? {
         isDictating = joinsSpace
+        defer { pendingPress = nil }
+        return pendingPress
+    }
+
+    /// A quick swipe up claimed the press: dictation starts locked, with the held-back press.
+    mutating func startLocked() -> TimeInterval? {
+        guard joinsSpace else { return nil }
+        isDictating = true
+        isLocked = true
+        lockProgress = 1
         defer { pendingPress = nil }
         return pendingPress
     }

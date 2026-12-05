@@ -111,7 +111,7 @@ final class HexKeyControl: UIControl {
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         let point = touch.location(in: self)
         typrVoiceLockMoved(to: point)
-        let typr: TyprKeySwipe.Decision = typrSwipeEnabled() ? typrSwipe.decide(at: point, state: gesture.state) : .upstream
+        let typr: TyprKeySwipe.Decision = typrSwipeEnabled() ? typrSwipe.decide(at: point, state: gesture.state, joinsSpace: typrJoinsSpace) : .upstream
         switch typr {
         case .claim:
             stopTimer()
@@ -119,6 +119,12 @@ final class HexKeyControl: UIControl {
             gesture.cancel()
             onPressAbandoned?()
             onTyprSwipeDown?()
+            return true
+        case .lock:
+            stopTimer()
+            isHighlighted = false
+            gesture.cancel()
+            typrVoiceLockStartedLocked()
             return true
         case .wait:
             return true
