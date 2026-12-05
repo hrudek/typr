@@ -310,6 +310,169 @@ final class TyprCloudCleanupTests: XCTestCase {
         XCTAssertTrue(log.entries().isEmpty)
     }
 
+    // MARK: Known words
+
+    private static let rakazoHeard = "Ich arbeite gerade bei unserem GitHub-Issue in der Rakazo Repository."
+    private static let rakudoReply = "Ich arbeite gerade bei unserem GitHub-Issue im Rakudo-Repository."
+
+    func testKnownWordsReadsVocabularyAndLearnedWords() throws {
+        let vocabulary = CustomVocabularySettings(defaults: defaults)
+        vocabulary.isEnabled = true
+        vocabulary.terms = ["OpenCode"]
+        defaults.set(try JSONEncoder().encode(["older", "rakazo"]), forKey: LearnedWordsStore.defaultsKey)
+        defaults.set(try JSONEncoder().encode(["hallo"]), forKey: LearnedWordsStore.key(for: "de"))
+        XCTAssertEqual(TyprKnownWords.stored(defaults: defaults), ["OpenCode", "rakazo", "older", "hallo"])
+    }
+
+    func testKnownWordsKeepsOnlyTheTranscriptsWithinTheCaps() {
+        let known = ["rakazo", "github", "Rakudo", "RAKAZO", "repo"]
+        XCTAssertEqual(TyprKnownWords.relevant(known, in: Self.rakazoHeard), ["Rakazo", "GitHub"])
+
+        let many = (0..<80).map { "wort\($0)" }
+        let capped = TyprKnownWords.relevant(many, in: many.joined(separator: " "))
+        XCTAssertEqual(capped.count, TyprKnownWords.maxWords)
+        XCTAssertEqual(capped.first, "wort0")
+
+        let long = (0..<40).map { "langeswort\($0)abcdefghijklmnopqrst" }
+        let byBytes = TyprKnownWords.relevant(long, in: long.joined(separator: " "))
+        XCTAssertLessThan(byBytes.count, long.count)
+        XCTAssertLessThanOrEqual(byBytes.joined(separator: ", ").utf8.count, TyprKnownWords.maxBytes)
+    }
+
+    func testPromptListsTheKnownWords() throws {
+        let request = TyprCloudCleaner.cleanupRequest(Self.rakazoHeard, provider: .anthropic, model: "claude-haiku-5-5",
+                                                      apiKey: "k", knownWords: ["Rakazo"])
+        let system = try XCTUnwrap(json(request)["system"] as? String)
+        XCTAssertTrue(system.hasPrefix(TyprCloudCleaner.instructions))
+        XCTAssertTrue(system.hasSuffix("\n\nKnown words, keep these spellings exactly: Rakazo"))
+
+        let chat = TyprCloudCleaner.cleanupRequest("hello", provider: .openAI, model: "gpt-4.1-mini",
+                                                   apiKey: "k", knownWords: ["Rakazo", "OpenCode"])
+        let messages = try XCTUnwrap(json(chat)["messages"] as? [[String: String]])
+        XCTAssertEqual(messages.first?["content"],
+                       TyprCloudCleaner.instructions + "\n\nKnown words, keep these spellings exactly: Rakazo, OpenCode")
+    }
+
+    func testRejectsAReplyThatChangedALearnedWord() async {
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(Self.rakudoReply)))
+        let result = await cleaner.attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k",
+                                           knownWords: ["older", "rakazo"])
+        XCTAssertEqual(result.text, Self.rakazoHeard)
+        XCTAssertEqual(result.outcome, .rejected)
+        XCTAssertEqual(result.reason, "Learned-word guard: “Rakazo” was changed.")
+
+        let unguarded = await cleaner.attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(unguarded.text, Self.rakudoReply)
+
+        let kept = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(
+            "Ich arbeite gerade bei unserem GitHub-Issue im Rakazo-Repository."
+        ))).attempt(Self.rakazoHeard, provider: .anthropic, model: "m", apiKey: "k", knownWords: ["rakazo"])
+        XCTAssertEqual(kept.outcome, .applied)
+        XCTAssertNil(kept.reason)
+    }
+
+    // MARK: Reasons
+
+    func testAttemptGivesAReasonForEveryTextLeftAsHeard() async {
+        let text = "please send the report to anna"
+        let unchanged = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(text)))
+            .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(unchanged.reason, "The model returned identical text.")
+
+        let rejected = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("please send the report to anna 42")))
+            .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(rejected.outcome, .rejected)
+        XCTAssertEqual(rejected.reason, "Transcript guard: a number changed.")
+
+        let failed = await TyprCloudCleaner(send: Self.replying(500, #"{"error":{"message":"overloaded"}}"#))
+            .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(failed.outcome, .failed("HTTP 500: overloaded"))
+        XCTAssertNil(failed.reason)
+
+        let reply = Data(Self.anthropicReply("Too late.").utf8)
+        let slow = await TyprCloudCleaner(send: { request in
+            try await Task.sleep(for: .seconds(5))
+            return (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }, budget: .milliseconds(100)).attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(slow.reason, "No reply within 0.1 s.")
+    }
+
+    func testEntryExplainsWhyNothingChanged() {
+        func entry(_ outcome: TyprCloudCleanupEntry.Outcome, reason: String? = nil) -> TyprCloudCleanupEntry {
+            TyprCloudCleanupEntry(date: Date(), source: .app, provider: "anthropic", model: "m", heard: "a",
+                                  reply: nil, outcome: outcome, readyMS: nil, cloudMS: 0, reason: reason)
+        }
+        XCTAssertNil(entry(.applied).explanation)
+        XCTAssertEqual(entry(.unchanged).explanation, "The model returned identical text.")
+        XCTAssertEqual(entry(.rejected).explanation, "A guard turned the reply down.")
+        XCTAssertEqual(entry(.rejected, reason: "Transcript guard: a number changed.").explanation,
+                       "Transcript guard: a number changed.")
+        XCTAssertEqual(entry(.timedOut).explanation, "No reply within 4 s.")
+        XCTAssertEqual(entry(.failed("HTTP 401: invalid x-api-key")).explanation, "HTTP 401: invalid x-api-key")
+        XCTAssertEqual(entry(.skipped, reason: TyprCloudCleanupReason.noAPIKey(.anthropic)).explanation,
+                       "Skipped: no Anthropic API key.")
+    }
+
+    func testLogsASkippedCleanupWithoutAKey() async throws {
+        let settings = TyprCloudCleanupSettings(defaults: defaults)
+        settings.isEnabled = true
+        let log = TyprCloudCleanupLog(url: FileManager.default.temporaryDirectory
+            .appendingPathComponent("typr-cloud-log-\(UUID().uuidString).json"))
+        defer { log.clear() }
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("unused")), log: log)
+
+        let skipped = await cleaner.cleanIfEnabled("hello there", style: .polished, settings: settings,
+                                                   apiKey: { _ in nil }, knownWords: [])
+        XCTAssertNil(skipped)
+        let entry = try XCTUnwrap(log.entries().first)
+        XCTAssertEqual(entry.outcome, .skipped)
+        XCTAssertEqual(entry.explanation, "Skipped: no Anthropic API key.")
+
+        _ = await cleaner.cleanIfEnabled("  ", style: .polished, settings: settings, apiKey: { _ in nil }, knownWords: [])
+        settings.isEnabled = false
+        _ = await cleaner.cleanIfEnabled("hello there", style: .polished, settings: settings, apiKey: { _ in nil }, knownWords: [])
+        XCTAssertEqual(log.entries().count, 1)
+    }
+
+    func testLogsTheLearnedWordRejection() async throws {
+        let settings = TyprCloudCleanupSettings(defaults: defaults)
+        settings.isEnabled = true
+        let log = TyprCloudCleanupLog(url: FileManager.default.temporaryDirectory
+            .appendingPathComponent("typr-cloud-log-\(UUID().uuidString).json"))
+        defer { log.clear() }
+        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply(Self.rakudoReply)), log: log)
+
+        let text = await cleaner.cleanIfEnabled(Self.rakazoHeard, style: .polished, settings: settings,
+                                                apiKey: { _ in "k" }, knownWords: ["rakazo"])
+        XCTAssertEqual(text, Self.rakazoHeard)
+        let entry = try XCTUnwrap(log.entries().first)
+        XCTAssertEqual(entry.outcome, .rejected)
+        XCTAssertEqual(entry.reply, Self.rakudoReply)
+        XCTAssertEqual(entry.explanation, "Learned-word guard: “Rakazo” was changed.")
+    }
+
+    func testDecodesEntriesLoggedBeforeReasons() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("typr-cloud-log-\(UUID().uuidString).json")
+        let log = TyprCloudCleanupLog(url: url)
+        defer { log.clear() }
+        let old = """
+            [{"id":"6F1B1C1E-0000-4000-8000-000000000001","date":786000000,"source":"app","provider":"anthropic",\
+            "model":"m","heard":"hello","outcome":{"unchanged":{}},"cloudMS":900},\
+            {"id":"6F1B1C1E-0000-4000-8000-000000000002","date":786000000,"source":"keyboard","provider":"anthropic",\
+            "model":"m","heard":"hello","reply":"hello 42","outcome":{"rejected":{}},"readyMS":300,"cloudMS":1200},\
+            {"id":"6F1B1C1E-0000-4000-8000-000000000003","date":786000000,"source":"app","provider":"openai",\
+            "model":"m","heard":"hello","outcome":{"failed":{"_0":"HTTP 401"}},"cloudMS":200}]
+            """
+        try Data(old.utf8).write(to: url)
+
+        let entries = log.entries()
+        XCTAssertEqual(entries.map(\.outcome), [.unchanged, .rejected, .failed("HTTP 401")])
+        XCTAssertEqual(entries.map(\.reason), [nil, nil, nil])
+        XCTAssertEqual(entries.map(\.explanation), [
+            "The model returned identical text.", "A guard turned the reply down.", "HTTP 401",
+        ])
+    }
+
     func testWordDiffMarksChangedWords() {
         let diff = TyprWordDiff.compare("ich treffe dich am dienstag", "Ich treffe dich am Mittwoch.")
         XCTAssertEqual(diff.before.filter(\.changed).map(\.text), ["ich", "dienstag"])

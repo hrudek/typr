@@ -21,6 +21,8 @@ nonisolated struct TyprCloudCleanupEntry: Codable, Equatable, Identifiable, Send
         case timedOut
         /// An error (network, HTTP status, a cut-off reply); the text went in as heard.
         case failed(String)
+        /// Nothing was sent (no API key); the app's own cleanup ran instead.
+        case skipped
     }
 
     var id = UUID()
@@ -38,6 +40,9 @@ nonisolated struct TyprCloudCleanupEntry: Codable, Equatable, Identifiable, Send
     var readyMS: Int?
     /// How long the cloud cleanup took.
     var cloudMS: Int
+    /// Why the text went in as heard (`TyprCloudCleanupReason`); nil when it was cleaned, and
+    /// in entries logged before reasons were kept.
+    var reason: String? = nil
 
     /// The text that went in (before the style's formatting).
     var result: String {
@@ -45,6 +50,44 @@ nonisolated struct TyprCloudCleanupEntry: Codable, Equatable, Identifiable, Send
         case .applied: reply ?? heard
         default: heard
         }
+    }
+
+    /// The one line that says why nothing changed; nil when the cleaned text went in.
+    var explanation: String? {
+        switch outcome {
+        case .applied: nil
+        case .unchanged: reason ?? TyprCloudCleanupReason.identical
+        case .rejected: reason ?? TyprCloudCleanupReason.guarded
+        case .timedOut: reason ?? TyprCloudCleanupReason.timedOut(TyprCloudCleaner.timeBudget)
+        case .failed(let detail): reason ?? detail
+        case .skipped: reason
+        }
+    }
+}
+
+/// The reasons the log shows for a cleanup that left the text as heard.
+nonisolated enum TyprCloudCleanupReason {
+    static let identical = "The model returned identical text."
+    /// A rejection logged before reasons were kept.
+    static let guarded = "A guard turned the reply down."
+
+    /// `TranscriptCleanupGuard.rejection`'s reason, such as "a number changed".
+    static func transcriptGuard(_ rejection: String) -> String {
+        "Transcript guard: \(rejection)."
+    }
+
+    /// `TyprKnownWords.missing`'s word.
+    static func learnedWordGuard(_ word: String) -> String {
+        "Learned-word guard: “\(word)” was changed."
+    }
+
+    static func timedOut(_ budget: Duration) -> String {
+        let seconds = Double(budget.components.seconds) + Double(budget.components.attoseconds) / 1e18
+        return "No reply within \(String(format: "%g", seconds)) s."
+    }
+
+    static func noAPIKey(_ provider: TyprCloudProvider) -> String {
+        "Skipped: no \(provider.name) API key."
     }
 }
 
