@@ -205,7 +205,7 @@ final class TyprLockedAcceptTests: XCTestCase {
     }
 
     func testTheKeyIsNormalAgainAfterCancelOrError() {
-        for ending in [KeyboardSnapshot.State.ready, .failed] {
+        for ending in [KeyboardDictationState.ready, .failed] {
             let keyboard = Keyboard(joined: true, t0: t0)
             swipeLock(keyboard)
             keyboard.set(.recording, t0: t0)
