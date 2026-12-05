@@ -25,8 +25,23 @@ def sub(text, pattern, replacement, expected, what):
     return result
 
 
+# Upstream's internal-only HEX*Research* targets (hex #3401) reuse the app's icon, entitlements
+# and strings. Typr never builds them, so they go before any count below is checked.
+RESEARCH_TARGETS = 4
+RESEARCH_TARGET = re.compile(r'^(?:  #.*\n)*  HEX\w*Research\w*:\n(?:(?:    .*)?\n)*', re.MULTILINE)
+
+
+def drop_research_targets(text):
+    text, count = RESEARCH_TARGET.subn('', text)
+    # 0 until the next sync brings hex #3401 into dev; any other count means upstream moved.
+    if count not in (0, RESEARCH_TARGETS):
+        raise ValueError(f'research targets: expected {RESEARCH_TARGETS}, found {count}')
+    return text
+
+
 def patch_project(text, config):
     ids = config['bundle_id']
+    text = drop_research_targets(text)
     text = sub(text, r'^(\s+bundleIdPrefix: )anomaly\.hex$', rf'\g<1>{ids}', 1, 'bundleIdPrefix')
     text = sub(text, rf'^(\s+DEVELOPMENT_TEAM: ){UPSTREAM_TEAM}$', rf'\g<1>{config["team_id"]}', 1, 'team')
     text = sub(text, rf'^(\s+PRODUCT_BUNDLE_IDENTIFIER: ){re.escape(UPSTREAM_BUNDLE)}((?:\.(?:keyboard|widgets|tests))?)$',
