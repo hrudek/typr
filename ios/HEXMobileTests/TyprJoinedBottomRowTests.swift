@@ -222,7 +222,7 @@ final class TyprJoinedBottomRowTests: XCTestCase {
         return (full, target, model)
     }
 
-    func testJoinedKeyGesturesWorkInURLAndEmailFields() throws {
+    func testAllSixJoinedKeyGesturesWorkInURLAndEmailFields() throws {
         let settings = TyprSettings.shared
         let wasJoined = settings.joinedSpaceKey
         settings.joinedSpaceKey = true
@@ -248,6 +248,26 @@ final class TyprJoinedBottomRowTests: XCTestCase {
             XCTAssertEqual(target.text, "example ", "\(field): tap")
             XCTAssertEqual(starts, 0, "\(field): a tap never opens the microphone")
 
+            // The rewrite starts and, as it does in every address field, refuses it.
+            _ = key.beginTracking(at(0, 0), with: nil)
+            _ = key.continueTracking(at(-15, 0), with: nil)
+            _ = key.continueTracking(at(-30, 0), with: nil)
+            key.endTracking(at(-30, 0), with: nil)
+            XCTAssertEqual(full.typrRewrite.notice?.detail, TyprRewrite.Message.notProse, "\(field): swipe left reaches the rewrite")
+            XCTAssertEqual(target.text, "example ", "\(field): nothing typed or rewritten")
+            XCTAssertEqual(starts, 0, "\(field): swipe left never opens the microphone")
+
+            func menuIsOpen() -> Bool { full.subviews.contains { $0 is HexStyleMenuView } }
+            XCTAssertFalse(menuIsOpen())
+            _ = key.beginTracking(at(0, 0), with: nil)
+            _ = key.continueTracking(at(15, 0), with: nil)
+            _ = key.continueTracking(at(30, 0), with: nil)
+            XCTAssertTrue(menuIsOpen(), "\(field): swipe right opens the style menu")
+            key.endTracking(at(30, 0), with: nil)
+            full.dismissStyleMenu()
+            XCTAssertEqual(target.text, "example ", "\(field): nothing typed")
+            XCTAssertEqual(starts, 0, "\(field): swipe right never opens the microphone")
+
             let held = expectation(description: "hold \(field)")
             let onHold = key.onHold
             key.onHold = { onHold?(); held.fulfill() }
@@ -269,7 +289,6 @@ final class TyprJoinedBottomRowTests: XCTestCase {
             _ = key.continueTracking(at(0, 30), with: nil)
             key.endTracking(at(0, 30), with: nil)
             XCTAssertTrue(TyprKeyboardModeToggle.shared.forcesMinimal, "\(field): swipe down")
-            XCTAssertNotNil(key.onTyprSwipeLeft, "\(field): swipe left rewrites")
         }
     }
 }
