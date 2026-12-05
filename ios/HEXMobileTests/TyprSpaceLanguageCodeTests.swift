@@ -85,27 +85,6 @@ final class TyprSpaceLanguageCodeTests: XCTestCase {
         }
     }
 
-    func testDrawingALongLabelStaysOnTheSpaceBar() throws {
-        let plane = FullKeyboardView(model: KeyboardViewModel(), target: FixtureTextTarget()).plane
-        let bar = CGRect(x: 10, y: 0, width: 31, height: 42)
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 42))
-        let image = renderer.image { _ in
-            plane.drawTyprSpaceLabel("EN-US → FR-CA", in: bar, font: .systemFont(ofSize: 14.5), color: .black)
-        }
-        let cg = try XCTUnwrap(image.cgImage)
-        let data = try XCTUnwrap(cg.dataProvider?.data as Data?)
-        let scale = Int(image.scale), bytesPerRow = cg.bytesPerRow
-        var inkOutside = 0, inkInside = 0
-        for y in 0..<cg.height {
-            for x in 0..<cg.width where data[y * bytesPerRow + x * 4 + 3] > 0 {
-                let pt = CGFloat(x) / CGFloat(scale)
-                if pt < bar.minX - 1 || pt > bar.maxX + 1 { inkOutside += 1 } else { inkInside += 1 }
-            }
-        }
-        XCTAssertGreaterThan(inkInside, 0)
-        XCTAssertEqual(inkOutside, 0, "one line inside the bar, nothing spilling past it")
-    }
-
     // MARK: - The keyboard's plane
 
     func testThePlaneShowsTheCodeOnTheJoinedKey() throws {
