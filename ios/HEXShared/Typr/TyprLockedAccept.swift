@@ -138,7 +138,6 @@ extension FullKeyboardView {
             lock?()
             self?.typrSyncLockedAccept(locked: true)
         }
-        // ✓'s own action: the same log line and stop as a tap on it.
         hexKey.onTyprAccept = { [weak self] in
             self?.recordingPanel?.onDone?()
             self?.typrHideKeyWhileRecording()

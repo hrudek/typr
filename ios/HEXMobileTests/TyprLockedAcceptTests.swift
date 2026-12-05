@@ -29,14 +29,17 @@ final class TyprLockedAcceptTests: XCTestCase {
         var key: HexKeyControl { full.hexKey }
         var center: CGPoint { CGPoint(x: key.bounds.midX, y: key.bounds.midY) }
 
-        init(joined: Bool, t0: TimeInterval) {
+        init(joined: Bool, t0: TimeInterval, type: UIKeyboardType = .default) {
             TyprSettings.shared.joinedSpaceKey = joined
+            TyprJoinedBottomRow.enabledOverride = nil
+            target.keyboardType = type
             model.onDictateTap = { [unowned self] in starts += 1 }
             model.onStopTap = { [unowned self] in stops += 1 }
             model.onCancelTap = { [unowned self] in cancels += 1 }
             full = FullKeyboardView(model: model, target: target)
             full.frame = CGRect(x: 0, y: 0, width: 402, height: 262)
             set(.ready, t0: t0)
+            full.prepareForField()
             full.layoutIfNeeded()
         }
 
@@ -118,6 +121,24 @@ final class TyprLockedAcceptTests: XCTestCase {
         XCTAssertEqual(keyboard.key.typrAccept.state, .accepted)
         XCTAssertTrue(keyboard.showsNormalKey, "the checkmark and its label are gone")
         XCTAssertTrue(keyboard.key.isHidden || keyboard.key.alpha == 0, "hidden again while it transcribes")
+    }
+
+    func testALockedTapAcceptsInURLEmailAndWebSearchFields() {
+        for (type, field) in [(UIKeyboardType.URL, KeyboardFieldKind.url), (.emailAddress, .email), (.webSearch, .webSearch)] {
+            let keyboard = Keyboard(joined: true, t0: t0, type: type)
+            XCTAssertEqual(keyboard.full.engine.layout.field, field)
+            XCTAssertTrue(keyboard.key.typrJoinsSpace, "\(field)")
+            swipeLock(keyboard)
+            keyboard.set(.recording, t0: t0)
+            XCTAssertTrue(keyboard.isAccepting, "\(field)")
+            XCTAssertEqual(keyboard.key.accessibilityLabel, HexKeyControl.typrAcceptLabel, "\(field)")
+            keyboard.tap()
+            XCTAssertEqual(keyboard.dones, 1, "\(field)")
+            XCTAssertEqual(keyboard.stops, 1, "\(field)")
+            XCTAssertEqual(keyboard.starts, 1, "\(field)")
+            keyboard.set(.ready, t0: t0)
+            XCTAssertTrue(keyboard.showsNormalKey, "\(field)")
+        }
     }
 
     func testNoTapRunsAgainAfterAccepting() {
