@@ -62,13 +62,24 @@ nonisolated struct TyprRewriter: Sendable {
             system: Self.instructions, tag: "text", maxOutputTokens: Self.maxOutputTokens, timeout: timeout
         )
         let send = self.send
-        let reply = await TyprCloudCleaner.within(timeout) { () async -> String? in
-            guard let (data, response) = try? await send(request) else { return nil }
-            return TyprCloudCleaner.cleanupOutput(data, response: response, provider: provider)
+        let reply = await TyprCloudCleaner.within(timeout) { () async -> Result<String, ProviderError> in
+            do {
+                let (data, response) = try await send(request)
+                guard let output = TyprCloudCleaner.cleanupOutput(data, response: response, provider: provider) else {
+                    return .failure(ProviderError(detail: TyprCloudCleaner.failureDetail(data, response: response)))
+                }
+                return .success(output)
+            } catch {
+                return .failure(ProviderError(detail: error.localizedDescription))
+            }
         }
         guard !Task.isCancelled else { return .failed(TyprRewrite.Message.changed) }
         guard let answered = reply else { return .failed(TyprRewrite.Message.timedOut) }
-        guard let output = answered else { return .failed(TyprRewrite.Message.noAnswer) }
+        let output: String
+        switch answered {
+        case .success(let text): output = text
+        case .failure(let error): return .failed(TyprRewrite.Message.providerError(error.detail))
+        }
         let rewritten = Self.unwrapped(output)
         if let rejection = TyprRewriteGuard.rejection(original: core, rewritten: rewritten, known: known) {
             return .failed(rejection.message)
@@ -76,6 +87,11 @@ nonisolated struct TyprRewriter: Sendable {
         let lead = String(text.prefix { $0.isWhitespace || $0.isNewline })
         let trail = String(text.reversed().prefix { $0.isWhitespace || $0.isNewline }.reversed())
         return .rewritten(lead + rewritten + trail)
+    }
+
+    /// Why the provider gave no text: its HTTP status and message, or the connection's error.
+    struct ProviderError: Error {
+        var detail: String
     }
 
     static func unwrapped(_ reply: String) -> String {

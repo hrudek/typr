@@ -36,6 +36,8 @@ private final class TextInputTarget: KeyboardTextTarget {
     var documentContextAfterInput: String? {
         guard let range = input.selectedTextRange else { return nil }
         let after = text(from: range.end, to: input.endOfDocument)
+        // As a real proxy answers at the end of the text.
+        guard !after.isEmpty else { return nil }
         return window.map { String(after.prefix($0)) } ?? after
     }
 

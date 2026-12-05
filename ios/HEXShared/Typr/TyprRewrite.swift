@@ -57,10 +57,16 @@ nonisolated enum TyprRewrite {
         static var changed: String { String(localized: "The text changed meanwhile; left as it was") }
         static var noKey: String { String(localized: "Add an API key in Typr › Cloud cleanup") }
         static var timedOut: String { String(localized: "No answer in 25 seconds; left as it was") }
-        static var noAnswer: String { String(localized: "No answer from the provider; left as it was") }
+        /// The provider's own reason ("HTTP 401: invalid x-api-key"), cut to fit the strip.
+        static func providerError(_ detail: String) -> String {
+            let short = detail.count > 90 ? String(detail.prefix(89)) + "…" : detail
+            return String(localized: "Left as it was: \(short)")
+        }
         static var restored: String { String(localized: "The text moved while it went in; put back as it was") }
-        static var partial: String { String(localized: "The text moved while it went in; the original is on the clipboard") }
-        static var undoFailed: String { String(localized: "Can't undo here; the original is on the clipboard") }
+        static var partial: String { String(localized: "The text moved while it went in; check it") }
+        static var undoFailed: String { String(localized: "Can't undo here: the text has changed") }
+        static var copyOriginal: String { String(localized: "Copy original") }
+        static var copied: String { String(localized: "The original is on the clipboard") }
         static var puttingIn: String { String(localized: "Putting it in; keys wait a moment") }
         static var undoing: String { String(localized: "Undoing rewrite…") }
         static var unchanged: String { String(localized: "It already reads well; nothing changed") }
@@ -92,7 +98,8 @@ nonisolated enum TyprRewrite {
     /// What the host shows around the cursor.
     struct Context: Equatable {
         var before: String
-        /// nil: the host shows nothing after the cursor, not even that there is nothing.
+        /// nil: the host shows nothing after the cursor. Proxies say so at the end of the
+        /// text, and some hosts everywhere (`TyprRewriteReader.atEnd` tells them apart).
         var after: String?
         var selected: String?
 
@@ -106,6 +113,11 @@ nonisolated enum TyprRewrite {
             self.before = before
             self.after = after
             self.selected = selected
+        }
+
+        /// Nothing after the cursor and an unknown nothing read the same, as upstream reads them.
+        static func == (lhs: Context, rhs: Context) -> Bool {
+            lhs.before == rhs.before && (lhs.after ?? "") == (rhs.after ?? "") && lhs.selected == rhs.selected
         }
     }
 
@@ -131,7 +143,8 @@ struct TyprRewriteReader {
     }
 
     func read() async -> TyprRewrite.Read {
-        let start = Context(target)
+        var start = Context(target)
+        if start.after == nil, start.selected == nil, await atEnd(start) { start.after = "" }
         if let selected = start.selected {
             guard !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .refused(TyprRewrite.Message.nothing) }
             guard selected.count <= TyprRewrite.maxCharacters else { return .refused(TyprRewrite.Message.tooLong) }
@@ -173,7 +186,7 @@ struct TyprRewriteReader {
         var context = start
         while true {
             guard let shown = forward ? context.after : context.before else {
-                walk.failure = TyprRewrite.Message.paragraphUnreadable
+                if await atEnd(context) { walk.reachedEdge = true } else { walk.failure = TyprRewrite.Message.paragraphUnreadable }
                 return walk
             }
             if shown.isEmpty {
@@ -211,6 +224,14 @@ struct TyprRewriteReader {
             context = next
         }
         return context == start
+    }
+
+    /// Whether a host that shows nothing after the cursor has nothing there: a step forward
+    /// doesn't move it (and one that does is taken back).
+    private func atEnd(_ context: Context) async -> Bool {
+        guard let moved = await move(1, from: context) else { return true }
+        _ = await move(-1, from: moved)
+        return false
     }
 
     /// Moves the cursor and waits for the host to show the move; nil when it never does.

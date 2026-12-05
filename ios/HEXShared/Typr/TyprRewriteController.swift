@@ -5,7 +5,7 @@ import UIKit
 /// moves the cursor and edits (reading, replacing, undoing) the keys wait (`holdsKeys`), since a
 /// key typed in between would land where the next step doesn't expect it. A failure leaves the
 /// text as it was and says why for `messageDuration`; when the original can't be put back in
-/// the field it goes to the clipboard. A rewrite of the cursor's paragraph only (the field
+/// the field, the strip keeps it with Copy original until that or ✕ is tapped. A rewrite of the cursor's paragraph only (the field
 /// couldn't be read whole) says so with Undo before the strip's Undo rewrite takes over.
 @MainActor
 final class TyprRewriteController {
@@ -25,6 +25,7 @@ final class TyprRewriteController {
         case cancel
         case undo
         case dismiss
+        case copyOriginal
     }
 
     private(set) var phase = Phase.idle
@@ -36,8 +37,10 @@ final class TyprRewriteController {
     var onChange: (() -> Void)?
     /// The rewrite or its undo changed the text.
     var onEdit: (() -> Void)?
-    /// Where the original goes when it can't be put back in the field.
+    /// Where Copy original puts the original.
     var copy: (String) -> Void = { UIPasteboard.general.string = $0 }
+    /// The text Copy original offers, while its notice shows.
+    private(set) var original: String?
 
     private var task: Task<Void, Never>?
     private var noticeTimer: Task<Void, Never>?
@@ -80,12 +83,16 @@ final class TyprRewriteController {
     /// The notice's chip or ✕ was tapped; false when the strip shows no notice of ours.
     func noticeTapped(target: KeyboardTextTarget, dismiss: Bool = false) -> Bool {
         guard notice != nil, let action = noticeAction else { return false }
-        if dismiss || action == .dismiss {
+        switch action {
+        case _ where dismiss, .dismiss:
             hideNotice()
-        } else if action == .cancel {
+        case .cancel:
             cancel()
-        } else {
+        case .undo:
             undoRewrite(target: target)
+        case .copyOriginal:
+            if let original { copy(original) }
+            showMessage(TyprRewrite.Message.copied)
         }
         return true
     }
@@ -104,8 +111,7 @@ final class TyprRewriteController {
             if done {
                 hideNotice()
             } else {
-                copy(undo.original)
-                showMessage(TyprRewrite.Message.undoFailed)
+                offerOriginal(undo.original, TyprRewrite.Message.undoFailed)
             }
             return done
         }
@@ -157,8 +163,7 @@ final class TyprRewriteController {
             showMessage(TyprRewrite.Message.restored)
         case .partial:
             onEdit?()
-            copy(scope.text)
-            showMessage(TyprRewrite.Message.partial)
+            offerOriginal(scope.text, TyprRewrite.Message.partial)
         case .done(let done):
             undo = done
             onEdit?()
@@ -176,11 +181,19 @@ final class TyprRewriteController {
         let button = switch action {
         case .cancel: TyprRewrite.Message.cancel
         case .undo: TyprRewrite.Message.undo
+        case .copyOriginal: TyprRewrite.Message.copyOriginal
         case .dismiss, nil: ""
         }
-        notice = KeyboardStripNotice(title: title, detail: detail, button: button, dismissible: action == .dismiss)
+        original = nil
+        notice = KeyboardStripNotice(title: title, detail: detail, button: button, dismissible: action == .dismiss || action == .copyOriginal)
         noticeAction = action
         onChange?()
+    }
+
+    /// Stays until Copy original or ✕: the original is the only copy left.
+    private func offerOriginal(_ text: String, _ detail: String) {
+        show(TyprRewrite.Message.failed, detail: detail, action: .copyOriginal)
+        original = text
     }
 
     private func showMessage(_ detail: String) {
@@ -193,6 +206,7 @@ final class TyprRewriteController {
         guard let delay else {
             notice = nil
             noticeAction = nil
+            original = nil
             onChange?()
             return
         }
@@ -228,6 +242,7 @@ extension FullKeyboardView {
 
     /// A swipe left on the joined Typr key.
     func typrStartRewrite() {
+        guard typrRewrite.phase == .idle else { return }
         engine.commitHangulComposition()
         let rewrite: TyprRewriteController.Rewrite? = TyprRewriter.credentials().map { credentials in
             let known = TyprKnownWords.current()

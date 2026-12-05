@@ -14,6 +14,8 @@ final class TyprRewriteField: KeyboardTextTarget {
     /// Drops only the move with this number (`moves` counts them).
     var dropsMove: Int?
     var hidesAfter = false
+    /// nil, not "", for nothing after the cursor, as real proxies answer at the end of the text.
+    var nilAtEnd = false
     var moves = 0
     /// Runs after each `insertText`, as a host's own edit or a stray key would.
     var afterInsert: (() -> Void)?
@@ -42,6 +44,7 @@ final class TyprRewriteField: KeyboardTextTarget {
     var documentContextAfterInput: String? {
         guard !hidesAfter else { return nil }
         let after = ns.substring(from: cursor + selection)
+        if nilAtEnd, after.isEmpty { return nil }
         return window.map { String(after.prefix($0)) } ?? after
     }
 
@@ -121,6 +124,28 @@ final class TyprRewriteTests: XCTestCase {
             XCTAssertEqual(scope.text, long, "window \(String(describing: window))")
             XCTAssertEqual(field.cursor, middle, "the cursor is back where it was")
             XCTAssertEqual(scope.cursorFromEnd, long.utf16.count - middle)
+        }
+    }
+
+    func testAProxyThatSaysNilAtTheEndStillReadsAndReplacesTheWholeField() async throws {
+        let text = "So, um, the plan is fine.\nSee you, um, tomorrow."
+        let rewritten = "The plan is fine.\nSee you tomorrow."
+        for cursor in [text.utf16.count, 12] {
+            for window in [nil, 10] as [Int?] {
+                let field = TyprRewriteField(text, cursor: cursor, window: window)
+                field.nilAtEnd = true
+                guard case .scope(let scope) = await read(field) else { return XCTFail("refused at \(cursor)") }
+                XCTAssertEqual(scope.kind, .field, "cursor \(cursor), window \(String(describing: window))")
+                XCTAssertEqual(scope.text, text)
+                XCTAssertEqual(field.cursor, cursor)
+                let replaced = await TyprRewriteEditor(target: field).replace(scope, with: rewritten)
+                let undo = try replaced.get()
+                XCTAssertEqual(field.text, rewritten)
+                let undone = await TyprRewriteEditor(target: field).undo(undo)
+                XCTAssertTrue(undone)
+                XCTAssertEqual(field.text, text)
+                XCTAssertEqual(field.cursor, cursor)
+            }
         }
     }
 
@@ -381,11 +406,17 @@ final class TyprRewriteTests: XCTestCase {
         let timedOut = await rewrite("Some text.", with: slow)
         XCTAssertEqual(timedOut, .failed(TyprRewrite.Message.timedOut))
         let offline = await rewrite("Some text.", with: TyprRewriter(send: { _ in throw URLError(.notConnectedToInternet) }))
-        XCTAssertEqual(offline, .failed(TyprRewrite.Message.noAnswer))
+        XCTAssertEqual(offline, .failed(TyprRewrite.Message.providerError(URLError(.notConnectedToInternet).localizedDescription)))
         let serverError = await rewrite("Some text.", with: TyprRewriter(send: { request in
             (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
         }))
-        XCTAssertEqual(serverError, .failed(TyprRewrite.Message.noAnswer))
+        guard case .failed(let reason) = serverError else { return XCTFail("rewrote") }
+        XCTAssertTrue(reason.contains("HTTP 500"), reason)
+        let badKey = await rewrite("Some text.", with: TyprRewriter(send: { request in
+            let body = Data(#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#.utf8)
+            return (body, HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!)
+        }))
+        XCTAssertEqual(badKey, .failed(TyprRewrite.Message.providerError("HTTP 401: invalid x-api-key")), "the provider's own reason")
     }
 
     func testCredentialsNeedAKeyButNotTheCleanupSwitch() throws {
@@ -468,7 +499,7 @@ final class TyprRewriteControllerTests: XCTestCase {
     }
 
     func testFailureOrTimeoutLeavesTheTextUntouched() async {
-        for reason in [TyprRewrite.Message.timedOut, TyprRewrite.Message.noAnswer, TyprRewriteGuard.Rejection.link.message] {
+        for reason in [TyprRewrite.Message.timedOut, TyprRewrite.Message.providerError("HTTP 429"), TyprRewriteGuard.Rejection.link.message] {
             let field = TyprRewriteField("Some text, um, here.", cursor: 5, window: 6)
             let controller = TyprRewriteController()
             await controller.start(target: field, rewrite: { _ in .failed(reason) })?.value
@@ -538,7 +569,7 @@ final class TyprRewriteControllerTests: XCTestCase {
         XCTAssertFalse(controller.holdsKeys)
     }
 
-    func testAPartialReplaceCopiesTheOriginal() async {
+    func testAPartialReplaceOffersTheOriginalWithoutTouchingTheClipboard() async {
         let text = "Um, first part stays as it is, all of it here. Then the middle. And, um, the last part."
         let field = TyprRewriteField(text, cursor: 30, window: 25)
         field.afterInsert = { field.afterInsert = nil; field.insertText("x") }
@@ -548,9 +579,14 @@ final class TyprRewriteControllerTests: XCTestCase {
         await controller.start(target: field, rewrite: { _ in
             .rewritten("First part stays as it is, all of it here. Then the middle. And the last part.")
         })?.value
-        XCTAssertEqual(copied, text, "the original is always recoverable")
+        XCTAssertNil(copied, "the clipboard is the person's until they ask")
         XCTAssertEqual(controller.notice?.detail, TyprRewrite.Message.partial)
+        XCTAssertEqual(controller.notice?.button, TyprRewrite.Message.copyOriginal)
+        XCTAssertEqual(controller.original, text)
         XCTAssertNil(controller.undo)
+        XCTAssertTrue(controller.noticeTapped(target: field))
+        XCTAssertEqual(copied, text, "Copy original")
+        XCTAssertNil(controller.original)
     }
 
     func testNoRewriteStartsWhileAnUndoRuns() async throws {
@@ -571,7 +607,7 @@ final class TyprRewriteControllerTests: XCTestCase {
         XCTAssertEqual(controller.phase, .idle)
     }
 
-    func testAFailedUndoCopiesTheOriginal() async {
+    func testAFailedUndoOffersTheOriginal() async {
         let field = TyprRewriteField("So, um, text.")
         let controller = TyprRewriteController()
         var copied: String?
@@ -581,11 +617,12 @@ final class TyprRewriteControllerTests: XCTestCase {
         let undone = await controller.undoRewrite(target: field)?.value
         XCTAssertEqual(undone, false)
         XCTAssertEqual(field.text, "Text. More")
-        XCTAssertEqual(copied, "So, um, text.")
         XCTAssertEqual(controller.notice?.detail, TyprRewrite.Message.undoFailed)
+        XCTAssertNil(copied)
+        XCTAssertTrue(controller.noticeTapped(target: field, dismiss: true), "✕ puts it away")
+        XCTAssertNil(controller.original)
+        XCTAssertNil(copied)
     }
-
-    // MARK: Keyboard wiring
 
     func testSwipeLeftIsWiredAndTheStripSaysUndoRewrite() async throws {
         let field = TyprRewriteField("So, um, text.")
