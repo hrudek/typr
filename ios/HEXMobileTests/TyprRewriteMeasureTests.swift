@@ -141,41 +141,44 @@ final class TyprRewriteMeasureTests: XCTestCase {
         ))
     }
 
+    /// The full matrix takes about 90 s: run it with `TYPR_MEASURE=1` in the test environment
+    /// (`TEST_RUNNER_TYPR_MEASURE=1` for xcodebuild).
+    private var measuresAll: Bool { ProcessInfo.processInfo.environment["TYPR_MEASURE"] == "1" }
+
+    private func host<Input: UIView & UITextInput>(_ input: Input, _ body: (Input) async throws -> Void) async rethrows {
+        window.addSubview(input)
+        input.becomeFirstResponder()
+        try await body(input)
+        input.resignFirstResponder()
+        input.removeFromSuperview()
+    }
+
     func testTextViewReadReplaceUndo() async throws {
-        for characters in [500, 2000, 6000] {
+        let sizes = measuresAll ? [500, 2000, 6000] : [500]
+        for characters in sizes {
             for shown in [nil, 200] as [Int?] {
-                let view = UITextView(frame: CGRect(x: 0, y: 100, width: 390, height: 300))
-                window.addSubview(view)
                 let text = Self.prose(characters, newlines: true)
+                let view = UITextView(frame: CGRect(x: 0, y: 100, width: 390, height: 300))
                 view.text = text
-                view.becomeFirstResponder()
-                try await measure("UITextView", view, text: text, window: shown)
-                view.resignFirstResponder()
-                view.removeFromSuperview()
+                try await host(view) { try await measure("UITextView", $0, text: text, window: shown) }
             }
         }
+        guard measuresAll else { return }
         for characters in [500, 2000] {
-            let view = UITextView(frame: CGRect(x: 0, y: 100, width: 390, height: 300))
-            window.addSubview(view)
             let text = Self.prose(characters, newlines: true)
+            let view = UITextView(frame: CGRect(x: 0, y: 100, width: 390, height: 300))
             view.text = text
-            view.becomeFirstResponder()
-            try await measure("UITextView-reworded", view, text: text, window: 200, rewrite: Self.reworded)
-            view.removeFromSuperview()
+            try await host(view) { try await measure("UITextView-reworded", $0, text: text, window: 200, rewrite: Self.reworded) }
         }
     }
 
     func testTextFieldReadReplaceUndo() async throws {
-        for characters in [500, 2000] {
+        for characters in measuresAll ? [500, 2000] : [500] {
             for shown in [nil, 200] as [Int?] {
-                let field = UITextField(frame: CGRect(x: 0, y: 100, width: 390, height: 44))
-                window.addSubview(field)
                 let text = Self.prose(characters, newlines: false)
+                let field = UITextField(frame: CGRect(x: 0, y: 100, width: 390, height: 44))
                 field.text = text
-                field.becomeFirstResponder()
-                try await measure("UITextField", field, text: text, window: shown)
-                field.resignFirstResponder()
-                field.removeFromSuperview()
+                try await host(field) { try await measure("UITextField", $0, text: text, window: shown) }
             }
         }
     }

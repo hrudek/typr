@@ -70,8 +70,8 @@ nonisolated struct TyprRewriter: Sendable {
         guard let answered = reply else { return .failed(TyprRewrite.Message.timedOut) }
         guard let output = answered else { return .failed(TyprRewrite.Message.noAnswer) }
         let rewritten = Self.unwrapped(output)
-        if TyprRewriteGuard.rejection(original: core, rewritten: rewritten, known: known) != nil {
-            return .failed(TyprRewrite.Message.rejected)
+        if let rejection = TyprRewriteGuard.rejection(original: core, rewritten: rewritten, known: known) {
+            return .failed(rejection.message)
         }
         let lead = String(text.prefix { $0.isWhitespace || $0.isNewline })
         let trail = String(text.reversed().prefix { $0.isWhitespace || $0.isNewline }.reversed())
@@ -90,20 +90,43 @@ nonisolated struct TyprRewriter: Sendable {
 /// and link stays, every learned word stays (`TyprKnownWords`), and it may not grow much,
 /// shrink to a fraction, or open with a reply's preamble.
 nonisolated enum TyprRewriteGuard {
+    enum Rejection: Equatable {
+        case empty
+        case longer
+        case shorter
+        case number
+        case link
+        case learnedWord(String)
+        case preamble
+
+        /// The strip's line for it.
+        var message: String {
+            switch self {
+            case .empty: String(localized: "The reply was empty; left as it was")
+            case .longer: String(localized: "The reply added text; left as it was")
+            case .shorter: String(localized: "The reply dropped most of the text; left as it was")
+            case .number: String(localized: "The reply changed a number; left as it was")
+            case .link: String(localized: "The reply changed a link; left as it was")
+            case .learnedWord(let word): String(localized: "The reply changed “\(word)”; left as it was")
+            case .preamble: String(localized: "The reply added a preamble; left as it was")
+            }
+        }
+    }
+
     /// Why `rewritten` may not replace `original`, or nil when it may.
-    static func rejection(original: String, rewritten: String, known: [String] = []) -> String? {
+    static func rejection(original: String, rewritten: String, known: [String] = []) -> Rejection? {
         let before = original.trimmingCharacters(in: .whitespacesAndNewlines)
         let after = rewritten.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !after.isEmpty else { return "the rewrite is empty" }
-        guard after.count <= before.count * 6 / 5 + 40 else { return "the rewrite is much longer" }
-        guard after.count * 4 >= before.count else { return "the rewrite dropped most of the text" }
-        guard numbers(in: before) == numbers(in: after) else { return "a number changed" }
-        guard links(in: before) == links(in: after) else { return "a link changed" }
-        if let word = TyprKnownWords.missing(known, in: after) { return "the learned word \(word) changed" }
+        guard !after.isEmpty else { return .empty }
+        guard after.count <= before.count * 6 / 5 + 40 else { return .longer }
+        guard after.count * 4 >= before.count else { return .shorter }
+        guard numbers(in: before) == numbers(in: after) else { return .number }
+        guard links(in: before) == links(in: after) else { return .link }
+        if let word = TyprKnownWords.missing(known, in: after) { return .learnedWord(word) }
         let opener = after.prefix(24).lowercased()
         let preambles = ["here's", "here is", "sure,", "sure!", "certainly", "hier ist"]
         if preambles.contains(where: { opener.hasPrefix($0) && !before.lowercased().hasPrefix($0) }) {
-            return "the rewrite opens with a preamble"
+            return .preamble
         }
         return nil
     }

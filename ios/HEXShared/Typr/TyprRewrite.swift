@@ -58,9 +58,11 @@ nonisolated enum TyprRewrite {
         static var noKey: String { String(localized: "Add an API key in Typr › Cloud cleanup") }
         static var timedOut: String { String(localized: "No answer in 25 seconds; left as it was") }
         static var noAnswer: String { String(localized: "No answer from the provider; left as it was") }
-        static var rejected: String { String(localized: "The reply changed facts; left as it was") }
-        static var partial: String { String(localized: "Stopped partway; check the text") }
-        static var undoFailed: String { String(localized: "Can't undo: the text has changed") }
+        static var restored: String { String(localized: "The text moved while it went in; put back as it was") }
+        static var partial: String { String(localized: "The text moved while it went in; the original is on the clipboard") }
+        static var undoFailed: String { String(localized: "Can't undo here; the original is on the clipboard") }
+        static var puttingIn: String { String(localized: "Putting it in; keys wait a moment") }
+        static var undoing: String { String(localized: "Undoing rewrite…") }
         static var unchanged: String { String(localized: "It already reads well; nothing changed") }
         static var rewriteAction: String { String(localized: "Rewrite text") }
     }
@@ -78,11 +80,8 @@ nonisolated enum TyprRewrite {
         var text: String
         /// The host's view around the cursor when it was read; replacing checks it is still so.
         var context: Context
-        /// UTF-16 moves from the cursor to the scope's end, in the host's windows (none for a
-        /// selection, which is replaced where it is).
-        var toEnd: [Int]
         /// UTF-16 units from the scope's end back to where the cursor was.
-        var cursorFromEnd: Int { toEnd.reduce(0, +) }
+        var cursorFromEnd: Int
     }
 
     enum Read: Equatable {
@@ -121,10 +120,6 @@ nonisolated enum TyprRewrite {
 @MainActor
 struct TyprRewriteReader {
     let target: KeyboardTextTarget
-    var maxCharacters = TyprRewrite.maxCharacters
-    var maxSteps = TyprRewrite.maxSteps
-    var settleTimeout = TyprRewrite.settleTimeout
-
     private typealias Context = TyprRewrite.Context
 
     /// One direction's walk: the text passed and each move's UTF-16 length.
@@ -139,22 +134,21 @@ struct TyprRewriteReader {
         let start = Context(target)
         if let selected = start.selected {
             guard !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .refused(TyprRewrite.Message.nothing) }
-            guard selected.count <= maxCharacters else { return .refused(TyprRewrite.Message.tooLong) }
-            return .scope(.init(kind: .selection, text: selected, context: start, toEnd: []))
+            guard selected.count <= TyprRewrite.maxCharacters else { return .refused(TyprRewrite.Message.tooLong) }
+            return .scope(.init(kind: .selection, text: selected, context: start, cursorFromEnd: 0))
         }
-        let back = await walk(from: start, forward: false, budget: maxCharacters)
+        let back = await walk(from: start, forward: false, budget: TyprRewrite.maxCharacters)
         guard await returned(to: start, undoing: back.steps, forward: false) else { return .refused(TyprRewrite.Message.changed) }
         var ahead = Walk()
         if back.failure == nil {
-            ahead = await walk(from: start, forward: true, budget: maxCharacters - back.text.count)
+            ahead = await walk(from: start, forward: true, budget: TyprRewrite.maxCharacters - back.text.count)
             guard await returned(to: start, undoing: ahead.steps, forward: true) else { return .refused(TyprRewrite.Message.changed) }
         }
         if back.failure == nil, ahead.failure == nil {
             let text = back.text + ahead.text
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .refused(TyprRewrite.Message.nothing) }
-            return .scope(.init(kind: .field, text: text, context: start, toEnd: ahead.steps))
+            return .scope(.init(kind: .field, text: text, context: start, cursorFromEnd: ahead.text.utf16.count))
         }
-        // The cursor's paragraph, from what was read (at least the host's first windows).
         let reason = back.failure ?? ahead.failure ?? TyprRewrite.Message.unreadable
         let known = back.failure == nil ? back : Walk(text: start.before, reachedEdge: false)
         guard let after = start.after else { return .refused(TyprRewrite.Message.unreadable) }
@@ -168,9 +162,8 @@ struct TyprRewriteReader {
         }
         let paragraph = head + tail
         guard !paragraph.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .refused(TyprRewrite.Message.nothing) }
-        guard paragraph.count <= maxCharacters else { return .refused(TyprRewrite.Message.tooLong) }
-        let toEnd = tail.isEmpty ? [] : [tail.utf16.count]
-        return .scope(.init(kind: .paragraph(reason: reason), text: paragraph, context: start, toEnd: toEnd))
+        guard paragraph.count <= TyprRewrite.maxCharacters else { return .refused(TyprRewrite.Message.tooLong) }
+        return .scope(.init(kind: .paragraph(reason: reason), text: paragraph, context: start, cursorFromEnd: tail.utf16.count))
     }
 
     /// Steps the cursor through the host's windows until the field's edge, the budget or a
@@ -191,14 +184,13 @@ struct TyprRewriteReader {
                 walk.failure = TyprRewrite.Message.paragraphTooLong
                 return walk
             }
-            guard walk.steps.count < maxSteps, !Task.isCancelled,
+            guard walk.steps.count < TyprRewrite.maxSteps, !Task.isCancelled,
                   let next = await move(forward ? shown.utf16.count : -shown.utf16.count, from: context) else {
                 walk.failure = TyprRewrite.Message.paragraphUnreadable
                 return walk
             }
             walk.steps.append(shown.utf16.count)
             walk.text = forward ? walk.text + shown : shown + walk.text
-            // What the cursor passed must now be on its other side.
             let other = forward ? next.before : (next.after ?? "")
             let consistent = forward
                 ? other.hasSuffix(shown) || (!other.isEmpty && shown.hasSuffix(other))
@@ -224,12 +216,11 @@ struct TyprRewriteReader {
     /// Moves the cursor and waits for the host to show the move; nil when it never does.
     func move(_ offset: Int, from context: TyprRewrite.Context) async -> TyprRewrite.Context? {
         target.adjustTextPosition(byCharacterOffset: offset)
-        let deadline = ContinuousClock.now + settleTimeout
+        let deadline = ContinuousClock.now + TyprRewrite.settleTimeout
         while true {
             let now = Context(target)
             if now != context { return now }
             if ContinuousClock.now >= deadline { return nil }
-            // Not cancellable: a cancelled rewrite still waits for its moves home.
             await Task.detached { try? await Task.sleep(for: TyprRewrite.settlePoll) }.value
         }
     }
@@ -241,8 +232,6 @@ struct TyprRewriteUndo: Equatable {
     let rewritten: String
     /// UTF-16 units from the original's end back to the cursor.
     let cursorFromEnd: Int
-    /// What the host showed after the rewritten text once it went in.
-    let after: String?
 }
 
 /// The spans a rewrite changed, word by word, so only those are deleted and typed: a host
@@ -319,80 +308,115 @@ nonisolated enum TyprRewriteDiff {
     }
 }
 
-/// Puts a rewrite in and takes it back out.
+/// Puts a rewrite in and takes it back out, one checked step at a time: before every delete
+/// and after every edit and move, the host must show around the cursor what the editor expects
+/// there, or it stops. A proxy answers moves and edits asynchronously, so each check waits for it.
 @MainActor
 struct TyprRewriteEditor {
     let target: KeyboardTextTarget
-    var reader: TyprRewriteReader { TyprRewriteReader(target: target) }
+    /// How long an edit may take to show: a host lays out each one.
+    static let editSettleTimeout: Duration = .seconds(1)
 
-    enum Failure: Error, Equatable {
-        /// The host no longer shows what it did when the scope was read; nothing changed.
+    enum Outcome: Equatable {
+        case done(TyprRewriteUndo)
+        /// Nothing changed: the host no longer shows what was read.
         case changed
-        /// A cursor move didn't take after part of the text was replaced.
+        /// A step didn't check out partway, and the original went back in.
+        case restored
+        /// A step didn't check out, and the original couldn't be put back either.
         case partial
+    }
+
+    /// The scope's text as the editor expects the host to have it, and the cursor in it (UTF-16).
+    private struct Model {
+        var text: String
+        var position: Int
     }
 
     /// Replaces the scope with `rewritten`, cursor after it, when the host still shows what
     /// it showed when the scope was read.
-    func replace(_ scope: TyprRewrite.Scope, with rewritten: String) async -> Result<TyprRewriteUndo, Failure> {
-        var context = TyprRewrite.Context(target)
-        guard context == scope.context else { return .failure(.changed) }
+    func replace(_ scope: TyprRewrite.Scope, with rewritten: String) async -> Outcome {
+        guard TyprRewrite.Context(target) == scope.context else { return .changed }
+        let cursor = scope.text.utf16.count - scope.cursorFromEnd
+        let done = TyprRewriteUndo(original: scope.text, rewritten: rewritten, cursorFromEnd: scope.cursorFromEnd)
         if scope.kind == .selection {
             target.insertText(rewritten)
-        } else {
-            for step in scope.toEnd {
-                guard let next = await reader.move(step, from: context) else { return .failure(.changed) }
-                context = next
-            }
-            guard await transform(scope.text, into: rewritten, endingAt: rewritten.utf16.count) else { return .failure(.partial) }
+            let inserted = Model(text: rewritten, position: rewritten.utf16.count)
+            return await settled(inserted, within: Self.editSettleTimeout) ? .done(done) : .partial
         }
-        return .success(TyprRewriteUndo(
-            original: scope.text,
-            rewritten: rewritten,
-            cursorFromEnd: scope.cursorFromEnd,
-            after: target.documentContextAfterInput
-        ))
+        var model = Model(text: scope.text, position: cursor)
+        if await transform(&model, into: rewritten, endingAt: rewritten.utf16.count) { return .done(done) }
+        if model.text == scope.text { return .changed }
+        return await transform(&model, into: scope.text, endingAt: cursor) ? .restored : .partial
     }
 
-    /// Puts the original back and the cursor where it was; false when the rewritten text
-    /// isn't right before the cursor any more, or a move didn't take.
+    /// Puts the original back and the cursor where it was; false when the rewritten text isn't
+    /// right before the cursor any more, or a step didn't check out (then the rewrite goes back
+    /// in where it can).
     func undo(_ undo: TyprRewriteUndo) async -> Bool {
-        let before = target.documentContextBeforeInput ?? ""
-        let after = target.documentContextAfterInput
-        let atEnd = before.hasSuffix(undo.rewritten) || (!before.isEmpty && undo.rewritten.hasSuffix(before))
-        let shown = after ?? "", was = undo.after ?? ""
-        // Either may be cut short by the host's window.
-        let sameAfter = shown == was || (!shown.isEmpty && !was.isEmpty && (shown.hasPrefix(was) || was.hasPrefix(shown)))
-        guard atEnd, sameAfter, target.selectedText?.isEmpty ?? true else { return false }
-        return await transform(undo.rewritten, into: undo.original, endingAt: undo.original.utf16.count - undo.cursorFromEnd)
+        var model = Model(text: undo.rewritten, position: undo.rewritten.utf16.count)
+        if await transform(&model, into: undo.original, endingAt: undo.original.utf16.count - undo.cursorFromEnd) { return true }
+        if model.text != undo.rewritten { _ = await transform(&model, into: undo.rewritten, endingAt: undo.rewritten.utf16.count) }
+        return false
     }
 
-    /// With the cursor at the end of `old`, edits only its changed spans into `new`, last
-    /// first, and leaves the cursor `end` UTF-16 units into `new`.
-    private func transform(_ old: String, into new: String, endingAt end: Int) async -> Bool {
+    /// Edits only `model`'s changed spans into `new`, last first, and leaves the cursor `end`
+    /// UTF-16 units into `new`; false, with `model` at the last state the host confirmed (or
+    /// the one it was asked for), at the first step that doesn't check out.
+    private func transform(_ model: inout Model, into new: String, endingAt end: Int) async -> Bool {
+        guard await settled(model, within: TyprRewrite.settleTimeout) else { return false }
         var offsets = [0]
-        for character in old { offsets.append(offsets[offsets.count - 1] + character.utf16.count) }
-        var position = offsets[offsets.count - 1]
-        for hunk in TyprRewriteDiff.hunks(from: old, to: new).reversed() {
-            guard await walk(by: offsets[hunk.end] - position) else { return false }
+        for character in model.text { offsets.append(offsets[offsets.count - 1] + character.utf16.count) }
+        for hunk in TyprRewriteDiff.hunks(from: model.text, to: new).reversed() {
+            guard await walk(&model, to: offsets[hunk.end]) else { return false }
             for _ in hunk.start..<hunk.end { target.deleteBackward() }
             target.insertText(hunk.insert)
-            position = offsets[hunk.start] + hunk.insert.utf16.count
+            let range = NSRange(location: offsets[hunk.start], length: offsets[hunk.end] - offsets[hunk.start])
+            model.text = (model.text as NSString).replacingCharacters(in: range, with: hunk.insert)
+            model.position = offsets[hunk.start] + hunk.insert.utf16.count
+            guard await settled(model, within: Self.editSettleTimeout) else { return false }
         }
-        return await walk(by: end - position)
+        return await walk(&model, to: end)
     }
 
-    /// Moves the cursor in steps no longer than the text the host shows that way.
-    private func walk(by offset: Int) async -> Bool {
-        var remaining = offset
-        var context = TyprRewrite.Context(target)
-        while remaining != 0 {
+    /// Moves the cursor to `position` in steps no longer than the text the host shows that way.
+    private func walk(_ model: inout Model, to position: Int) async -> Bool {
+        while model.position != position {
+            let context = TyprRewrite.Context(target)
+            let remaining = position - model.position
             let shown = remaining < 0 ? context.before.utf16.count : (context.after ?? "").utf16.count
-            let step = remaining < 0 ? -min(-remaining, max(1, shown)) : min(remaining, max(1, shown))
-            guard let next = await reader.move(step, from: context) else { return false }
-            remaining -= step
-            context = next
+            let step = shown == 0 ? remaining : remaining < 0 ? max(remaining, -shown) : min(remaining, shown)
+            target.adjustTextPosition(byCharacterOffset: step)
+            model.position += step
+            if await settled(model, within: TyprRewrite.settleTimeout) { continue }
+            model.position -= step
+            return false
         }
         return true
+    }
+
+    /// Waits for the host to show `model` around the cursor.
+    private func settled(_ model: Model, within timeout: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !Self.shows(TyprRewrite.Context(target), model) {
+            if ContinuousClock.now >= deadline { return false }
+            await Task.detached { try? await Task.sleep(for: TyprRewrite.settlePoll) }.value
+        }
+        return true
+    }
+
+    /// Whether the host's windows either side of the cursor agree with `model`: the window and
+    /// the model's text that way, whichever is shorter, ends (or starts) the other.
+    private static func shows(_ context: TyprRewrite.Context, _ model: Model) -> Bool {
+        guard context.selected == nil else { return false }
+        let text = model.text as NSString
+        let before = text.substring(to: model.position)
+        let after = text.substring(from: model.position)
+        let beforeAgrees = context.before.utf16.count >= before.utf16.count
+            ? context.before.hasSuffix(before) : before.hasSuffix(context.before)
+        guard let shownAfter = context.after else { return beforeAgrees }
+        let afterAgrees = shownAfter.utf16.count >= after.utf16.count
+            ? shownAfter.hasPrefix(after) : after.hasPrefix(shownAfter)
+        return beforeAgrees && afterAgrees
     }
 }

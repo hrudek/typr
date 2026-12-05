@@ -11,8 +11,12 @@ final class TyprRewriteField: KeyboardTextTarget {
     var selection = 0
     var window: Int?
     var dropsMoves = false
+    /// Drops only the move with this number (`moves` counts them).
+    var dropsMove: Int?
     var hidesAfter = false
     var moves = 0
+    /// Runs after each `insertText`, as a host's own edit or a stray key would.
+    var afterInsert: (() -> Void)?
     var autocapitalizationType: UITextAutocapitalizationType? = .sentences
     var keyboardType: UIKeyboardType? = .default
     var returnKeyType: UIReturnKeyType? = .default
@@ -51,7 +55,7 @@ final class TyprRewriteField: KeyboardTextTarget {
 
     func adjustTextPosition(byCharacterOffset offset: Int) {
         moves += 1
-        guard !dropsMoves else { return }
+        guard !dropsMoves, moves != dropsMove else { return }
         selection = 0
         cursor = max(0, min(text.utf16.count, cursor + offset))
     }
@@ -60,6 +64,7 @@ final class TyprRewriteField: KeyboardTextTarget {
         text = ns.replacingCharacters(in: NSRange(location: cursor, length: selection), with: inserted)
         cursor += inserted.utf16.count
         selection = 0
+        afterInsert?()
     }
 
     func deleteBackward() {
@@ -72,6 +77,15 @@ final class TyprRewriteField: KeyboardTextTarget {
         let length = String(last).utf16.count
         text = ns.replacingCharacters(in: NSRange(location: cursor - length, length: length), with: "")
         cursor -= length
+    }
+}
+
+extension TyprRewriteEditor.Outcome {
+    struct NotDone: Error {}
+
+    func get() throws -> TyprRewriteUndo {
+        guard case .done(let undo) = self else { throw NotDone() }
+        return undo
     }
 }
 
@@ -202,7 +216,7 @@ final class TyprRewriteTests: XCTestCase {
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
         field.insertText(" More.")
         let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Other text.")
-        XCTAssertEqual(replaced, .failure(.changed))
+        XCTAssertEqual(replaced, .changed)
         XCTAssertEqual(field.text, "Some text here. More.")
     }
 
@@ -215,6 +229,41 @@ final class TyprRewriteTests: XCTestCase {
         let undone = await TyprRewriteEditor(target: field).undo(undo)
         XCTAssertFalse(undone)
         XCTAssertEqual(field.text, "Text. Typed")
+    }
+
+    // MARK: Checked steps
+
+    private let twoChanges = "Um, first part stays as it is, all of it here. Then the middle. And, um, the last part."
+    private let twoChangesRewritten = "First part stays as it is, all of it here. Then the middle. And the last part."
+
+    func testAMoveTheHostDropsMidReplacePutsTheOriginalBack() async throws {
+        XCTAssertEqual(TyprRewriteDiff.hunks(from: twoChanges, to: twoChangesRewritten).count, 2)
+        let field = TyprRewriteField(twoChanges, cursor: 30, window: 25)
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        let movesBefore = field.moves
+        field.dropsMove = movesBefore + 3
+        let outcome = await TyprRewriteEditor(target: field).replace(scope, with: twoChangesRewritten)
+        XCTAssertEqual(outcome, .restored)
+        XCTAssertEqual(field.text, twoChanges, "the half-rewritten text went back")
+        XCTAssertEqual(field.cursor, 30)
+    }
+
+    func testAKeyTypedMidReplaceStopsItBeforeAnythingElseIsDeleted() async throws {
+        let field = TyprRewriteField(twoChanges, cursor: 30, window: 25)
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        var typed = false
+        field.afterInsert = {
+            guard !typed else { return }
+            typed = true
+            field.afterInsert = nil
+            field.insertText("x")
+        }
+        let outcome = await TyprRewriteEditor(target: field).replace(scope, with: twoChangesRewritten)
+        XCTAssertEqual(outcome, .partial, "the stray key stops it, and the original can't be put back around it")
+        XCTAssertTrue(field.text.hasPrefix("Um, first part"), "nothing after the key was touched")
+        XCTAssertEqual(field.text.replacingOccurrences(of: "x", with: ""),
+                       "Um, first part stays as it is, all of it here. Then the middle. And the last part.",
+                       "only the hunk that went in before the key, and the key")
     }
 
     // MARK: Diff
@@ -266,13 +315,16 @@ final class TyprRewriteTests: XCTestCase {
             rewritten: "We meet on 3 May at 14:30. The slides are at https://example.com/a and you can mail anna@example.com about Rakazo.",
             known: ["Rakazo"]
         ), "restructured, same facts")
-        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: original.replacingOccurrences(of: "14:30", with: "14:00")), "a number changed")
-        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: original.replacingOccurrences(of: "/a ", with: "/b ")), "a link changed")
-        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: original.replacingOccurrences(of: "anna@", with: "ana@")), "a link changed")
-        XCTAssertNotNil(TyprRewriteGuard.rejection(original: original, rewritten: original.replacingOccurrences(of: "Rakazo", with: "Rakudo"), known: ["Rakazo"]))
-        XCTAssertNotNil(TyprRewriteGuard.rejection(original: original, rewritten: "Here's the rewritten text: " + original))
-        XCTAssertNotNil(TyprRewriteGuard.rejection(original: original, rewritten: "Meet."), "dropped most of it")
-        XCTAssertNotNil(TyprRewriteGuard.rejection(original: "Short.", rewritten: "Short, plus a whole new paragraph the writer never wrote at all."))
+        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: original.replacingOccurrences(of: "14:30", with: "14:00")), .number)
+        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: original.replacingOccurrences(of: "/a ", with: "/b ")), .link)
+        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: original.replacingOccurrences(of: "anna@", with: "ana@")), .link)
+        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: original.replacingOccurrences(of: "Rakazo", with: "Rakudo"), known: ["Rakazo"]), .learnedWord("Rakazo"))
+        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: "Here's the rewritten text: " + original), .preamble)
+        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: "Meet."), .shorter)
+        XCTAssertEqual(TyprRewriteGuard.rejection(original: "Short.", rewritten: "Short, plus a whole new paragraph the writer never wrote at all."), .longer)
+        XCTAssertEqual(TyprRewriteGuard.rejection(original: original, rewritten: "  "), .empty)
+        let lines = [TyprRewriteGuard.Rejection.empty, .longer, .shorter, .number, .link, .learnedWord("Rakazo"), .preamble].map(\.message)
+        XCTAssertEqual(Set(lines).count, lines.count, "each guard says what it caught")
     }
 
     func testNumbersIgnoreSeparatorsButNotDigits() {
@@ -317,7 +369,7 @@ final class TyprRewriteTests: XCTestCase {
 
     func testRewriterRejectsAChangedNumber() async {
         let outcome = await rewrite("Meet at 10, um, at 10.", with: TyprRewriter(send: Self.replying("Meet at 11.")))
-        XCTAssertEqual(outcome, .failed(TyprRewrite.Message.rejected))
+        XCTAssertEqual(outcome, .failed(TyprRewriteGuard.Rejection.number.message))
     }
 
     func testRewriterTimesOutAndFailsOffline() async {
@@ -350,6 +402,18 @@ final class TyprRewriteTests: XCTestCase {
     }
 }
 
+/// A touch at a fixed point, for driving `HexKeyControl`'s tracking.
+private final class TyprTouch: UITouch {
+    let point: CGPoint
+
+    init(_ point: CGPoint) {
+        self.point = point
+        super.init()
+    }
+
+    override func location(in view: UIView?) -> CGPoint { point }
+}
+
 @MainActor
 final class TyprRewriteControllerTests: XCTestCase {
     func testRewriteReplacesThenUndoRestores() async throws {
@@ -360,7 +424,7 @@ final class TyprRewriteControllerTests: XCTestCase {
         XCTAssertEqual(field.text, "The plan is fine.")
         XCTAssertNil(controller.notice, "a whole-field rewrite leaves the strip to Undo rewrite")
         XCTAssertNotNil(controller.undo)
-        XCTAssertFalse(controller.isRunning)
+        XCTAssertEqual(controller.phase, .idle)
         let undone = await controller.undoRewrite(target: field)?.value
         XCTAssertEqual(undone, true)
         XCTAssertEqual(field.text, text)
@@ -402,7 +466,7 @@ final class TyprRewriteControllerTests: XCTestCase {
     }
 
     func testFailureOrTimeoutLeavesTheTextUntouched() async {
-        for reason in [TyprRewrite.Message.timedOut, TyprRewrite.Message.noAnswer, TyprRewrite.Message.rejected] {
+        for reason in [TyprRewrite.Message.timedOut, TyprRewrite.Message.noAnswer, TyprRewriteGuard.Rejection.link.message] {
             let field = TyprRewriteField("Some text, um, here.", cursor: 5, window: 6)
             let controller = TyprRewriteController()
             await controller.start(target: field, rewrite: { _ in .failed(reason) })?.value
@@ -430,7 +494,7 @@ final class TyprRewriteControllerTests: XCTestCase {
         await task?.value
         XCTAssertEqual(field.text, "Some text, um, here.")
         XCTAssertNil(controller.undo)
-        XCTAssertFalse(controller.isRunning)
+        XCTAssertEqual(controller.phase, .idle)
     }
 
     func testRefusedFieldsAndAMissingKeySendNothing() async {
@@ -457,6 +521,68 @@ final class TyprRewriteControllerTests: XCTestCase {
         XCTAssertNil(controller.undoRewrite(target: field))
     }
 
+    func testReplacingHoldsKeysAndOffersNoCancel() async {
+        let field = TyprRewriteField("So, um, the plan is fine.")
+        let controller = TyprRewriteController()
+        var duringReplace: [(holds: Bool, action: TyprRewriteController.NoticeAction?)] = []
+        field.afterInsert = { duringReplace.append((controller.holdsKeys, controller.noticeAction)) }
+        await controller.start(target: field, rewrite: { _ in
+            XCTAssertFalse(controller.holdsKeys, "keys type while it waits for the provider")
+            return .rewritten("The plan is fine.")
+        })?.value
+        XCTAssertFalse(duringReplace.isEmpty)
+        XCTAssertTrue(duringReplace.allSatisfy { $0.holds && $0.action == nil }, "no Cancel that can't cancel")
+        XCTAssertFalse(controller.noticeTapped(target: field))
+        XCTAssertFalse(controller.holdsKeys)
+    }
+
+    func testAPartialReplaceCopiesTheOriginal() async {
+        let text = "Um, first part stays as it is, all of it here. Then the middle. And, um, the last part."
+        let field = TyprRewriteField(text, cursor: 30, window: 25)
+        field.afterInsert = { field.afterInsert = nil; field.insertText("x") }
+        let controller = TyprRewriteController()
+        var copied: String?
+        controller.copy = { copied = $0 }
+        await controller.start(target: field, rewrite: { _ in
+            .rewritten("First part stays as it is, all of it here. Then the middle. And the last part.")
+        })?.value
+        XCTAssertEqual(copied, text, "the original is always recoverable")
+        XCTAssertEqual(controller.notice?.detail, TyprRewrite.Message.partial)
+        XCTAssertNil(controller.undo)
+    }
+
+    func testNoRewriteStartsWhileAnUndoRuns() async throws {
+        let field = TyprRewriteField("So, um, text.")
+        let controller = TyprRewriteController()
+        await controller.start(target: field, rewrite: { _ in .rewritten("Text.") })?.value
+        var startedDuringUndo: Task<Void, Never>?
+        var heldDuringUndo = false
+        field.afterInsert = {
+            heldDuringUndo = controller.holdsKeys
+            startedDuringUndo = controller.start(target: field, rewrite: { _ in .rewritten("Other.") })
+        }
+        let undone = await controller.undoRewrite(target: field)?.value
+        XCTAssertEqual(undone, true)
+        XCTAssertTrue(heldDuringUndo)
+        XCTAssertNil(startedDuringUndo)
+        XCTAssertEqual(field.text, "So, um, text.")
+        XCTAssertEqual(controller.phase, .idle)
+    }
+
+    func testAFailedUndoCopiesTheOriginal() async {
+        let field = TyprRewriteField("So, um, text.")
+        let controller = TyprRewriteController()
+        var copied: String?
+        controller.copy = { copied = $0 }
+        await controller.start(target: field, rewrite: { _ in .rewritten("Text.") })?.value
+        field.insertText(" More")
+        let undone = await controller.undoRewrite(target: field)?.value
+        XCTAssertEqual(undone, false)
+        XCTAssertEqual(field.text, "Text. More")
+        XCTAssertEqual(copied, "So, um, text.")
+        XCTAssertEqual(controller.notice?.detail, TyprRewrite.Message.undoFailed)
+    }
+
     // MARK: Keyboard wiring
 
     func testSwipeLeftIsWiredAndTheStripSaysUndoRewrite() async throws {
@@ -471,6 +597,37 @@ final class TyprRewriteControllerTests: XCTestCase {
         try await waitUntil { field.text == "So, um, text." }
         XCTAssertEqual(view.stripView.typrUndoTitle, String(localized: "Undo dictation"))
         XCTAssertFalse(view.typrUndoRewrite(), "then Undo is the dictation's again")
+    }
+
+    func testTheKeyboardHoldsKeysAndSwipesWhileTheTextGoesIn() async {
+        let field = TyprRewriteField("So, um, text.")
+        let view = FullKeyboardView(model: KeyboardViewModel(), target: field)
+        var held: [Bool] = []
+        field.afterInsert = { held.append(!view.plane.isUserInteractionEnabled && !view.hexKey.isUserInteractionEnabled) }
+        await view.typrRewrite.start(target: field, rewrite: { _ in .rewritten("Text.") })?.value
+        XCTAssertEqual(held, [true])
+        XCTAssertTrue(view.plane.isUserInteractionEnabled)
+        XCTAssertTrue(view.hexKey.isUserInteractionEnabled)
+    }
+
+    func testALeftPressThroughTheKeyRewritesAndARightOneOpensTheMenu() {
+        for (dx, rewrites) in [(CGFloat(-30), true), (CGFloat(30), false)] {
+            let key = HexKeyControl(frame: CGRect(x: 0, y: 0, width: 60, height: 44))
+            key.typrJoinsSpace = true
+            key.typrSwipeEnabled = { true }
+            var left = 0, menus = 0, spaces = 0
+            key.onTyprSwipeLeft = { left += 1 }
+            key.onMenuOpen = { _ in menus += 1 }
+            key.onTyprSpaceTap = { spaces += 1 }
+            let end = TyprTouch(CGPoint(x: 30 + dx, y: 22))
+            _ = key.beginTracking(TyprTouch(CGPoint(x: 30, y: 22)), with: nil)
+            _ = key.continueTracking(TyprTouch(CGPoint(x: 30 + dx / 2, y: 22)), with: nil)
+            _ = key.continueTracking(end, with: nil)
+            key.endTracking(end, with: nil)
+            XCTAssertEqual(left, rewrites ? 1 : 0, "\(dx)")
+            XCTAssertEqual(menus, rewrites ? 0 : 1, "\(dx)")
+            XCTAssertEqual(spaces, 0, "\(dx): no space typed")
+        }
     }
 
     func testSwipeWithoutAKeySaysWhere() throws {
