@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Simulator unit tests. TESTS=typr runs only the Typr*Tests (decide-lanes.sh), anything else
 # runs all tests minus test-skip.txt. ONLY_TESTING (manual dispatch) runs exactly what it names.
+# The Typr lane skips upstream tests that reach Typr code through its hooks (KeyboardLayoutTests,
+# FullKeyboardEngineTests, ...); those run in the next full run: a push touching upstream iOS
+# inputs (e.g. a sync bringing iOS changes) or a dispatch.
 set -euo pipefail
 : "${APP_CONFIG:?}" "${RUNNER_TEMP:?}"
 ONLY_TESTING=${ONLY_TESTING:-}
