@@ -335,14 +335,25 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         return swipe.decide(at: CGPoint(x: dx, y: dy), state: .pressing, joinsSpace: true)
     }
 
-    func testLeftAndRightOpenTheMenuEvenSlanted() {
-        for (dx, dy) in [(-30, 0), (30, 0), (-30, 10), (-30, -15), (30, 15), (30, -10)] as [(CGFloat, CGFloat)] {
+    func testRightOpensTheMenuEvenSlanted() {
+        for (dx, dy) in [(30, 0), (30, 15), (30, -10)] as [(CGFloat, CGFloat)] {
             XCTAssertEqual(joinedSwipe(dx, dy), .upstream, "\(dx), \(dy)")
             let (output, release, reported) = press(joinsSpace: true, holdFor: nil, moveTo: CGPoint(x: dx, y: dy))
             XCTAssertEqual(output, .releaseMenu, "\(dx), \(dy)")
             XCTAssertNil(release)
             XCTAssertEqual(reported, [])
         }
+    }
+
+    func testLeftRewritesEvenSlantedAndOpensNoMenu() {
+        for (dx, dy) in [(-30, 0), (-30, 10), (-30, -15), (-TyprKeySwipe.minDistance, 0)] as [(CGFloat, CGFloat)] {
+            XCTAssertEqual(joinedSwipe(dx, dy), .rewrite, "\(dx), \(dy)")
+        }
+        XCTAssertEqual(joinedSwipe(-(HexKeyGesture.slop + 2), 0), .wait, "past the slop, short of 16 pt: no menu yet")
+        XCTAssertEqual(joinedSwipe(-HexKeyGesture.slop + 1, 0), .upstream, "within the slop: still a tap")
+        var swipe = TyprKeySwipe()
+        swipe.begin(at: .zero)
+        XCTAssertEqual(swipe.decide(at: CGPoint(x: -30, y: 0), state: .pressing), .upstream, "apart from space, left opens the menu")
     }
 
     func testSlantedDownSwitchesToTheMinimalKeyboard() {
@@ -374,6 +385,7 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         XCTAssertEqual(TyprKeySwipe.minDistance, 16)
         let edge = (45 + TyprKeySwipe.diagonalDeadZoneDegrees) * .pi / 180
         XCTAssertEqual(joinedSwipe(30 * sin(edge + 0.01), -30 * cos(edge + 0.01)), .upstream, "just past the dead zone: right")
+        XCTAssertEqual(joinedSwipe(-30 * sin(edge + 0.01), -30 * cos(edge + 0.01)), .rewrite, "just past the dead zone: left")
         XCTAssertEqual(joinedSwipe(30 * sin(edge - 0.01), -30 * cos(edge - 0.01)), .ignore, "just inside it")
     }
 

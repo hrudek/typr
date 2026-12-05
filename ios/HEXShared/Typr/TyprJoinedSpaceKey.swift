@@ -6,8 +6,9 @@ import UIKit
 /// touches keep the keys' straight frames. A quick tap on the Typr key types a space through
 /// the space bar's own path, a hold dictates while held (`TyprHoldToTalk`) and sliding up then
 /// locks it (`TyprVoiceLock`). Before the hold, a quick swipe up dictates locked at once, a
-/// swipe down switches to the minimal keyboard, left and right open the style menu, and a
-/// diagonal does nothing (`TyprKeySwipe`).
+/// swipe down switches to the minimal keyboard, left rewrites the text with the cloud model
+/// (`TyprRewriteController`), right opens the style menu, and a diagonal does nothing
+/// (`TyprKeySwipe`).
 struct TyprJoinedSpaceKey: Equatable {
     let space: CGRect
     let typr: CGRect
