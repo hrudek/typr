@@ -806,14 +806,6 @@ final class KeyboardViewController: UIInputViewController {
             ])
             self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
         }
-        viewModel.onInsertText = { [weak self] text in
-            self?.typingLog?.edit("insert", [
-                TypingLogField("inserted", .string(text)),
-                TypingLogField("src", .string("bar")),
-            ])
-            self?.textDocumentProxy.insertText(text)
-            self?.observeDictationEdits(fromKeys: true)
-        }
         viewModel.onEmojiTap = { [weak self] in self?.openBarEmojiPanel() }
         viewModel.onDelete = { [weak self] in
             if let self, let log = self.typingLog {
