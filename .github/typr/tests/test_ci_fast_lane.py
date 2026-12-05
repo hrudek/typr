@@ -70,7 +70,7 @@ class FastLaneContracts(unittest.TestCase):
 
     def test_push_compares_app_and_test_inputs(self):
         self.assertIn("DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.upload) && 'testflight' || 'signed-only' }}", job('decide'))
-        self.assertIn('for mode in app test', DECIDE)
+        self.assertIn('for mode in app test upstream', DECIDE)
 
     def test_upload_only_for_testflight_and_builds_check_out_ios_only(self):
         self.assertIn("if: needs.decide.outputs.sign == 'testflight'", job('sign'))
