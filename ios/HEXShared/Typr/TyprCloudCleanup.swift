@@ -44,33 +44,47 @@ nonisolated struct TyprCloudCleaner: Sendable {
     /// nil while cloud cleanup is off, has no API key (as in a keyboard without Full Access),
     /// or the style is Verbatim: the caller's own cleanup runs then. Otherwise the cleaned
     /// text, or `text` unchanged when the cleanup fails. `since` is when the recording ended,
-    /// for the log's timings.
+    /// for the log's timings. `knownWords` (default: `TyprKnownWords.current()`) are the
+    /// spellings the reply must keep.
     func cleanIfEnabled(
         _ text: String,
         style: DictationStyle,
         source: TyprCloudCleanupEntry.Source = .app,
         since: Date? = nil,
         settings: TyprCloudCleanupSettings = TyprCloudCleanupSettings(),
-        apiKey: @Sendable (TyprCloudProvider) -> String? = TyprCloudKeychain.key(for:)
+        apiKey: @Sendable (TyprCloudProvider) -> String? = TyprCloudKeychain.key(for:),
+        knownWords: [String]? = nil
     ) async -> String? {
         guard settings.isEnabled, style != .verbatim else { return nil }
         let provider = settings.provider
-        guard let key = apiKey(provider) else { return nil }
         let model = settings.model(for: provider)
         let started = Date()
-        let result = await attempt(text, provider: provider, model: model, apiKey: key)
-        if let log, let outcome = result.outcome, !Task.isCancelled {
+        let heard = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        func record(_ outcome: TyprCloudCleanupEntry.Outcome, reply: String? = nil, reason: String?) {
+            guard let log, !heard.isEmpty, !Task.isCancelled else { return }
             log.append(TyprCloudCleanupEntry(
                 date: started,
                 source: source,
                 provider: provider.rawValue,
                 model: model,
-                heard: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                reply: result.reply,
+                heard: heard,
+                reply: reply,
                 outcome: outcome,
                 readyMS: since.map { Self.milliseconds(from: $0, to: started) },
-                cloudMS: Self.milliseconds(from: started, to: Date())
+                cloudMS: Self.milliseconds(from: started, to: Date()),
+                reason: reason
             ))
+        }
+        guard let key = apiKey(provider) else {
+            record(.skipped, reason: TyprCloudCleanupReason.noAPIKey(provider))
+            return nil
+        }
+        let result = await attempt(
+            text, provider: provider, model: model, apiKey: key,
+            known: knownWords.map(TyprKnownWords.Index.init) ?? TyprKnownWords.current()
+        )
+        if let outcome = result.outcome {
+            record(outcome, reply: result.reply, reason: result.reason)
         }
         return result.text
     }
@@ -87,17 +101,20 @@ nonisolated struct TyprCloudCleaner: Sendable {
         await attempt(text, provider: provider, model: model, apiKey: apiKey).text
     }
 
-    /// The text to use, the provider's reply when there was one, and how the attempt ended
-    /// (nil when nothing was sent: an empty text or a cancelled dictation).
+    /// The text to use, the provider's reply when there was one, how the attempt ended (nil
+    /// when nothing was sent: an empty text or a cancelled dictation), and why it left the
+    /// text as heard. A reply that lost one of the `known` words in the text is rejected.
     func attempt(
         _ text: String,
         provider: TyprCloudProvider,
         model: String,
-        apiKey: String
-    ) async -> (text: String, reply: String?, outcome: TyprCloudCleanupEntry.Outcome?) {
+        apiKey: String,
+        known index: TyprKnownWords.Index = TyprKnownWords.Index([])
+    ) async -> (text: String, reply: String?, outcome: TyprCloudCleanupEntry.Outcome?, reason: String?) {
         let original = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !original.isEmpty, !Task.isCancelled else { return (text, nil, nil) }
-        let request = Self.cleanupRequest(original, provider: provider, model: model, apiKey: apiKey)
+        guard !original.isEmpty, !Task.isCancelled else { return (text, nil, nil, nil) }
+        let known = index.relevant(in: original)
+        let request = Self.cleanupRequest(original, provider: provider, model: model, apiKey: apiKey, knownWords: known)
         let send = self.send
         let answer = await Self.within(budget) { () async -> Answer in
             do {
@@ -112,15 +129,21 @@ nonisolated struct TyprCloudCleaner: Sendable {
         }
         switch answer {
         case nil:
-            return (text, nil, .timedOut)
+            return (text, nil, .timedOut, TyprCloudCleanupReason.timedOut(budget))
         case .failed(let detail)?:
-            return (text, nil, .failed(detail))
+            return (text, nil, .failed(detail), nil)
         case .reply(let reply)?:
             let cleaned = Self.unwrapped(reply)
-            guard TranscriptCleanupGuard.isAcceptable(original: original, cleaned: cleaned) else {
-                return (text, cleaned, .rejected)
+            if let rejection = TranscriptCleanupGuard.rejection(original: original, cleaned: cleaned) {
+                return (text, cleaned, .rejected, TyprCloudCleanupReason.transcriptGuard(rejection))
             }
-            return (cleaned, cleaned, cleaned == original ? .unchanged : .applied)
+            if let word = TyprKnownWords.missing(known, in: cleaned) {
+                return (text, cleaned, .rejected, TyprCloudCleanupReason.learnedWordGuard(word))
+            }
+            if cleaned == original {
+                return (cleaned, cleaned, .unchanged, TyprCloudCleanupReason.identical)
+            }
+            return (cleaned, cleaned, .applied, nil)
         }
     }
 
@@ -183,19 +206,27 @@ nonisolated struct TyprCloudCleaner: Sendable {
         }
     }
 
+    /// `knownWords` are the learned spellings the transcript contains (`TyprKnownWords.Index.relevant`).
+    /// The rewrite (`TyprRewriter`) sends its own `system` prompt, `tag`, token limit and timeout.
     static func cleanupRequest(
         _ text: String,
         provider: TyprCloudProvider,
         model: String,
-        apiKey: String
+        apiKey: String,
+        knownWords: [String] = [],
+        system: String = TyprCloudCleaner.instructions,
+        tag: String = "transcript",
+        maxOutputTokens: Int = TyprCloudCleaner.maxOutputTokens,
+        timeout: Duration = TyprCloudCleaner.timeBudget
     ) -> URLRequest {
         let path = provider == .anthropic ? "/messages" : "/chat/completions"
         var request = URLRequest(url: URL(string: baseURL(provider) + path)!)
         request.httpMethod = "POST"
-        request.timeoutInterval = TimeInterval(timeBudget.components.seconds)
+        request.timeoutInterval = TimeInterval(timeout.components.seconds)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         authorize(&request, provider: provider, apiKey: apiKey)
-        let transcript = "<transcript>\n\(text)\n</transcript>"
+        let transcript = "<\(tag)>\n\(text)\n</\(tag)>"
+        let instructions = TyprKnownWords.promptLine(knownWords).map { system + "\n\n" + $0 } ?? system
         var body: [String: Any] = ["model": model]
         switch provider {
         case .anthropic:

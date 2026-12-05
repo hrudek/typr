@@ -91,6 +91,10 @@ struct TyprCloudCleanupPage: View {
                 .font(.footnote)
                 .foregroundStyle(HexTheme.textMuted)
                 .padding(.horizontal, 16)
+            Text("Rewrite: slide right on the Typr key and pick Rewrite with AI to rewrite the selection, or the whole text, with this provider and model: repetition and filler go, sentences get smoother, facts, numbers, names and links stay. This works with an API key even while cloud cleanup is off, and sends that text each time you pick it. It waits up to 25 seconds; Cancel or a failure leaves the text as it was, and Undo rewrite puts it back. Password, number, e-mail and web address fields are never rewritten.")
+                .font(.footnote)
+                .foregroundStyle(HexTheme.textMuted)
+                .padding(.horizontal, 16)
             TyprCloudCleanupLogSection(entries: entries) {
                 log.clear()
                 entries = []
