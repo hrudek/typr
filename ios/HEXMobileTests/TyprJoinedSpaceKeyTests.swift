@@ -329,18 +329,53 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         XCTAssertEqual(swipe.decide(at: CGPoint(x: 0, y: -60), state: .pressing), .upstream)
     }
 
-    func testOtherSlidesOpenTheMenu() {
-        let slides: [(CGFloat, CGFloat)] = [(-30, 0), (30, 0), (30, -30), (-30, -30), (25, -40), (30, 30), (-30, 30)]
-        for (dx, dy) in slides {
-            var swipe = TyprKeySwipe()
-            swipe.begin(at: .zero)
-            let point = CGPoint(x: dx, y: dy)
-            XCTAssertEqual(swipe.decide(at: point, state: .pressing, joinsSpace: true), .upstream, "\(dx), \(dy)")
-            let (output, release, reported) = press(joinsSpace: true, holdFor: nil, moveTo: point)
+    private func joinedSwipe(_ dx: CGFloat, _ dy: CGFloat) -> TyprKeySwipe.Decision {
+        var swipe = TyprKeySwipe()
+        swipe.begin(at: .zero)
+        return swipe.decide(at: CGPoint(x: dx, y: dy), state: .pressing, joinsSpace: true)
+    }
+
+    func testLeftAndRightOpenTheMenuEvenSlanted() {
+        for (dx, dy) in [(-30, 0), (30, 0), (-30, 10), (-30, -15), (30, 15), (30, -10)] as [(CGFloat, CGFloat)] {
+            XCTAssertEqual(joinedSwipe(dx, dy), .upstream, "\(dx), \(dy)")
+            let (output, release, reported) = press(joinsSpace: true, holdFor: nil, moveTo: CGPoint(x: dx, y: dy))
             XCTAssertEqual(output, .releaseMenu, "\(dx), \(dy)")
             XCTAssertNil(release)
             XCTAssertEqual(reported, [])
         }
+    }
+
+    func testSlantedDownSwitchesToTheMinimalKeyboard() {
+        XCTAssertEqual(joinedSwipe(20, 30), .claim, "about 34 degrees off vertical")
+        XCTAssertEqual(joinedSwipe(-22, 30), .claim, "about 36 degrees")
+        XCTAssertEqual(joinedSwipe(8, 12), .wait, "slanted, short of 16 pt")
+    }
+
+    func testDiagonalsAndSlantedUpDoNothing() {
+        let dead: [(CGFloat, CGFloat)] = [
+            (30, 30), (-30, 30), (30, -30), (-30, -30), (28, 32), (32, 28), // about 45 degrees
+            (25, -40), (20, -28), (-30, -40), // up, 32 to 37 degrees: past up's cone, no microphone
+        ]
+        for (dx, dy) in dead {
+            XCTAssertEqual(joinedSwipe(dx, dy), .ignore, "\(dx), \(dy)")
+        }
+        var gesture = HexKeyGesture()
+        var hold = TyprHoldToTalk()
+        gesture.touchDown(at: .zero)
+        XCTAssertNil(hold.touchDown(pressedAt: 42, at: .zero, joinsSpace: true))
+        gesture.cancel()
+        XCTAssertEqual(gesture.holdElapsed(), .ignored, "the hold never fires after")
+        XCTAssertNil(hold.holdFired())
+        XCTAssertNil(hold.release(gesture.touchUp()), "lifting does nothing")
+    }
+
+    func testDeadZoneConstants() {
+        XCTAssertEqual(TyprKeySwipe.upConeDegrees, 30)
+        XCTAssertEqual(TyprKeySwipe.diagonalDeadZoneDegrees, 7.5)
+        XCTAssertEqual(TyprKeySwipe.minDistance, 16)
+        let edge = (45 + TyprKeySwipe.diagonalDeadZoneDegrees) * .pi / 180
+        XCTAssertEqual(joinedSwipe(30 * sin(edge + 0.01), -30 * cos(edge + 0.01)), .upstream, "just past the dead zone: right")
+        XCTAssertEqual(joinedSwipe(30 * sin(edge - 0.01), -30 * cos(edge - 0.01)), .ignore, "just inside it")
     }
 
     func testLockAfterALongPushToTalk() {

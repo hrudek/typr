@@ -113,12 +113,12 @@ final class HexKeyControl: UIControl {
         typrVoiceLockMoved(to: point)
         let typr: TyprKeySwipe.Decision = typrSwipeEnabled() ? typrSwipe.decide(at: point, state: gesture.state, joinsSpace: typrJoinsSpace) : .upstream
         switch typr {
-        case .claim:
+        case .claim, .ignore:
             stopTimer()
             isHighlighted = false
             gesture.cancel()
             onPressAbandoned?()
-            onTyprSwipeDown?()
+            if typr == .claim { onTyprSwipeDown?() }
             return true
         case .lock:
             stopTimer()
