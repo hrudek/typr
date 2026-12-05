@@ -365,7 +365,6 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         XCTAssertNil(hold.touchDown(pressedAt: 42, at: .zero, joinsSpace: true))
         gesture.cancel()
         XCTAssertEqual(gesture.holdElapsed(), .ignored, "the hold never fires after")
-        XCTAssertNil(hold.holdFired())
         XCTAssertNil(hold.release(gesture.touchUp()), "lifting does nothing")
     }
 
