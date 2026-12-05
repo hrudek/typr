@@ -434,7 +434,7 @@ final class TyprRewriteTests: XCTestCase {
 }
 
 /// A touch at a fixed point, for driving `HexKeyControl`'s tracking.
-private final class TyprTouch: UITouch {
+final class TyprTouch: UITouch {
     let point: CGPoint
 
     init(_ point: CGPoint) {
