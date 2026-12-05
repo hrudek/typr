@@ -93,7 +93,7 @@ final class TyprRewriteTests: XCTestCase {
         XCTAssertEqual(scope.text, "Um, so, rewrite this part.")
         XCTAssertEqual(field.moves, 0, "a selection is read without moving")
         let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Rewrite this part.")
-        let undo = try XCTUnwrap(replaced)
+        let undo = try replaced.get()
         XCTAssertEqual(field.text, "Keep this. Rewrite this part. Keep that.")
         XCTAssertEqual(undo.original, "Um, so, rewrite this part.")
     }
@@ -116,7 +116,7 @@ final class TyprRewriteTests: XCTestCase {
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
         XCTAssertEqual(scope.text, text)
         let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Hallo 👋🏽 zusammen.")
-        let undo = try XCTUnwrap(replaced)
+        let undo = try replaced.get()
         XCTAssertEqual(field.text, "Hallo 👋🏽 zusammen.")
         let undone = await TyprRewriteEditor(target: field).undo(undo)
         XCTAssertTrue(undone)
@@ -134,7 +134,7 @@ final class TyprRewriteTests: XCTestCase {
         XCTAssertEqual(scope.text, "So, um, this one gets rewritten.")
         field.dropsMoves = false
         let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "This one is rewritten.")
-        let undo = try XCTUnwrap(replaced)
+        let undo = try replaced.get()
         XCTAssertEqual(field.text, "First paragraph stays.\nThis one is rewritten.\nLast one stays.")
         let undone = await TyprRewriteEditor(target: field).undo(undo)
         XCTAssertTrue(undone)
@@ -144,7 +144,9 @@ final class TyprRewriteTests: XCTestCase {
 
     func testTooLongFallsBackToTheParagraph() async throws {
         let paragraph = "Just this paragraph, please."
-        let text = String(repeating: "x", count: TyprRewrite.maxCharacters) + "\n" + paragraph + "\n" + "tail"
+        let filler = (0..<1500).map { "w\($0)" }.joined(separator: " ")
+        XCTAssertGreaterThan(filler.count, TyprRewrite.maxCharacters)
+        let text = filler + "\n" + paragraph + "\n" + "tail"
         let field = TyprRewriteField(text, cursor: (text as NSString).range(of: "this").location, window: 500)
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
         XCTAssertEqual(scope.kind, .paragraph(reason: TyprRewrite.Message.paragraphTooLong))
@@ -187,7 +189,7 @@ final class TyprRewriteTests: XCTestCase {
         let field = TyprRewriteField(text, cursor: cursor, window: 20)
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
         let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Hi team,\n\nThe release is on Friday 12 June: https://example.com/notes.\n\nThanks!")
-        let undo = try XCTUnwrap(replaced)
+        let undo = try replaced.get()
         XCTAssertNotEqual(field.text, text)
         let undone = await TyprRewriteEditor(target: field).undo(undo)
         XCTAssertTrue(undone)
@@ -199,8 +201,8 @@ final class TyprRewriteTests: XCTestCase {
         let field = TyprRewriteField("Some text here.")
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
         field.insertText(" More.")
-        let undo = await TyprRewriteEditor(target: field).replace(scope, with: "Other text.")
-        XCTAssertNil(undo)
+        let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Other text.")
+        XCTAssertEqual(replaced, .failure(.changed))
         XCTAssertEqual(field.text, "Some text here. More.")
     }
 
@@ -208,11 +210,51 @@ final class TyprRewriteTests: XCTestCase {
         let field = TyprRewriteField("Some text here.")
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
         let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Text.")
-        let undo = try XCTUnwrap(replaced)
+        let undo = try replaced.get()
         field.insertText(" Typed")
         let undone = await TyprRewriteEditor(target: field).undo(undo)
         XCTAssertFalse(undone)
         XCTAssertEqual(field.text, "Text. Typed")
+    }
+
+    // MARK: Diff
+
+    private func applying(_ hunks: [TyprRewriteDiff.Hunk], to old: String) -> String {
+        var characters = Array(old)
+        for hunk in hunks.reversed() { characters.replaceSubrange(hunk.start..<hunk.end, with: Array(hunk.insert)) }
+        return String(characters)
+    }
+
+    func testDiffTurnsTheOldTextIntoTheNewOneBothWays() {
+        let pairs = [
+            ("So, um, the the plan is fine.", "The plan is fine."),
+            ("Grüße 👋🏽 an alle.\nZweiter Absatz.", "Hallo 👋🏽 zusammen.\n\nZweiter Absatz, kürzer."),
+            ("", "New."),
+            ("Old.", ""),
+            ("Same text.", "Same text."),
+            (long, long.replacingOccurrences(of: "um, basically ", with: "")),
+        ]
+        for (old, new) in pairs {
+            XCTAssertEqual(applying(TyprRewriteDiff.hunks(from: old, to: new), to: old), new)
+            XCTAssertEqual(applying(TyprRewriteDiff.hunks(from: new, to: old), to: new), old)
+        }
+        XCTAssertEqual(TyprRewriteDiff.hunks(from: "Same text.", to: "Same text."), [])
+    }
+
+    func testOnlyTheChangedSpansAreDeleted() async throws {
+        let rewritten = long.replacingOccurrences(of: "um, basically ", with: "")
+        let field = TyprRewriteField(long, cursor: 100, window: 40)
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        let deleted = TyprRewriteDiff.hunks(from: long, to: rewritten).reduce(0) { $0 + $1.end - $1.start }
+        XCTAssertLessThan(deleted, long.count / 3, "the filler, not the field")
+        let replaced = await TyprRewriteEditor(target: field).replace(scope, with: rewritten)
+        let undo = try replaced.get()
+        XCTAssertEqual(field.text, rewritten)
+        XCTAssertEqual(field.cursor, rewritten.utf16.count, "the cursor after the rewrite")
+        let undone = await TyprRewriteEditor(target: field).undo(undo)
+        XCTAssertTrue(undone)
+        XCTAssertEqual(field.text, long)
+        XCTAssertEqual(field.cursor, 100)
     }
 
     // MARK: Guards

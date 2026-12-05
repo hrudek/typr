@@ -91,7 +91,20 @@ final class TyprRewriteMeasureTests: XCTestCase {
     }
 
     /// Reads the whole field from its middle, replaces it, undoes it, and prints the timings.
-    private func measure(_ name: String, _ input: UIView & UITextInput, text: String, window shown: Int?) async throws {
+    private static func withoutFiller(_ text: String) -> String {
+        text.replacingOccurrences(of: "ähm, ", with: "").replacingOccurrences(of: "um, ", with: "")
+            .replacingOccurrences(of: "the the", with: "the")
+    }
+
+    /// Every word changed: the sentences reversed, so the diff saves nothing.
+    private static func reworded(_ text: String) -> String {
+        String(text.split(separator: " ").reversed().joined(separator: " ").prefix(text.count * 2 / 3))
+    }
+
+    private func measure(
+        _ name: String, _ input: UIView & UITextInput, text: String, window shown: Int?,
+        rewrite: (String) -> String = TyprRewriteMeasureTests.withoutFiller
+    ) async throws {
         let target = TextInputTarget(input, window: shown)
         let middle = text.utf16.count / 2
         let start = try XCTUnwrap(input.position(from: input.beginningOfDocument, offset: middle))
@@ -106,7 +119,9 @@ final class TyprRewriteMeasureTests: XCTestCase {
         }
         XCTAssertEqual(scope.kind, .field, name)
         XCTAssertEqual(scope.text, text, "\(name): read whole")
-        let rewritten = String(text.prefix(text.count * 2 / 3))
+        let rewritten = rewrite(text)
+        let hunks = TyprRewriteDiff.hunks(from: text, to: rewritten)
+        let deleted = hunks.reduce(0) { $0 + $1.end - $1.start }
         let edit = await TyprRewriteEditor(target: target).replace(scope, with: rewritten)
         let undo = try XCTUnwrap(edit, name)
         let t2 = clock.now
@@ -120,8 +135,8 @@ final class TyprRewriteMeasureTests: XCTestCase {
         XCTAssertEqual(restored, text, "\(name): undo restores exactly")
         XCTAssertEqual(cursor, middle, "\(name): and the cursor")
         print(String(
-            format: "TYPR-MEASURE %@ chars=%d window=%@ steps=%d read=%.1fms replace=%.1fms undo=%.1fms whole=%@ exact=%@",
-            name, text.count, shown.map(String.init) ?? "all", scope.toEnd.count, Self.ms(t1 - t0), Self.ms(t2 - t1), Self.ms(t3 - t2),
+            format: "TYPR-MEASURE %@ chars=%d window=%@ hunks=%d deleted=%d read=%.1fms replace=%.1fms undo=%.1fms whole=%@ exact=%@",
+            name, text.count, shown.map(String.init) ?? "all", hunks.count, deleted, Self.ms(t1 - t0), Self.ms(t2 - t1), Self.ms(t3 - t2),
             scope.text == text ? "yes" : "no", restored == text && cursor == middle ? "yes" : "no"
         ))
     }
@@ -138,6 +153,15 @@ final class TyprRewriteMeasureTests: XCTestCase {
                 view.resignFirstResponder()
                 view.removeFromSuperview()
             }
+        }
+        for characters in [500, 2000] {
+            let view = UITextView(frame: CGRect(x: 0, y: 100, width: 390, height: 300))
+            window.addSubview(view)
+            let text = Self.prose(characters, newlines: true)
+            view.text = text
+            view.becomeFirstResponder()
+            try await measure("UITextView-reworded", view, text: text, window: 200, rewrite: Self.reworded)
+            view.removeFromSuperview()
         }
     }
 

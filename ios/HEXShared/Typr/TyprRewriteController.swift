@@ -145,8 +145,15 @@ final class TyprRewriteController {
         }
         guard rewritten != scope.text else { return showMessage(TyprRewrite.Message.unchanged) }
         phase = .replacing
-        guard let undo = await TyprRewriteEditor(target: target).replace(scope, with: rewritten) else {
+        let undo: TyprRewriteUndo
+        switch await TyprRewriteEditor(target: target).replace(scope, with: rewritten) {
+        case .failure(.changed):
             return showMessage(TyprRewrite.Message.changed)
+        case .failure(.partial):
+            onEdit?()
+            return showMessage(TyprRewrite.Message.partial)
+        case .success(let done):
+            undo = done
         }
         timings = (Self.ms(started, readAt), Self.ms(readAt, answeredAt), Self.ms(answeredAt, clock.now))
         self.undo = undo

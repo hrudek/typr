@@ -59,6 +59,7 @@ nonisolated enum TyprRewrite {
         static var timedOut: String { String(localized: "No answer in 25 seconds; left as it was") }
         static var noAnswer: String { String(localized: "No answer from the provider; left as it was") }
         static var rejected: String { String(localized: "The reply changed facts; left as it was") }
+        static var partial: String { String(localized: "Stopped partway; check the text") }
         static var undoFailed: String { String(localized: "Can't undo: the text has changed") }
         static var unchanged: String { String(localized: "It already reads well; nothing changed") }
         static var rewriteAction: String { String(localized: "Rewrite text") }
@@ -244,35 +245,117 @@ struct TyprRewriteUndo: Equatable {
     let after: String?
 }
 
+/// The spans a rewrite changed, word by word, so only those are deleted and typed: a host
+/// takes each `deleteBackward` as an edit of its own (3 to 12 ms each in UIKit's text views),
+/// which made a whole-field delete of 6,000 characters take over 20 s.
+nonisolated enum TyprRewriteDiff {
+    /// `old`'s characters `start..<end` become `insert`.
+    struct Hunk: Equatable {
+        var start: Int
+        var end: Int
+        var insert: String
+    }
+
+    /// Changes closer than this many characters become one, saving the cursor moves between.
+    static let mergeGap = 6
+
+    /// The hunks, in order, that turn `old` into `new`.
+    static func hunks(from old: String, to new: String) -> [Hunk] {
+        let a = tokens(old)
+        let b = tokens(new)
+        var removed = Set<Int>()
+        var inserted = Set<Int>()
+        for change in b.difference(from: a) {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): inserted.insert(offset)
+            }
+        }
+        let characters = Array(old)
+        var hunks: [Hunk] = []
+        var i = 0, j = 0, at = 0
+        while i < a.count || j < b.count {
+            guard (i < a.count && removed.contains(i)) || (j < b.count && inserted.contains(j)) else {
+                at += a[i].count
+                i += 1
+                j += 1
+                continue
+            }
+            var hunk = Hunk(start: at, end: at, insert: "")
+            while (i < a.count && removed.contains(i)) || (j < b.count && inserted.contains(j)) {
+                if i < a.count, removed.contains(i) {
+                    at += a[i].count
+                    i += 1
+                } else {
+                    hunk.insert += b[j]
+                    j += 1
+                }
+            }
+            hunk.end = at
+            if let last = hunks.last, hunk.start - last.end < mergeGap {
+                hunk = Hunk(start: last.start, end: hunk.end, insert: last.insert + String(characters[last.end..<hunk.start]) + hunk.insert)
+                hunks.removeLast()
+            }
+            hunks.append(hunk)
+        }
+        return hunks
+    }
+
+    /// Runs of letters and digits, and every other character on its own.
+    static func tokens(_ text: String) -> [String] {
+        var tokens: [String] = []
+        var word = ""
+        for character in text {
+            if character.isLetter || character.isNumber {
+                word.append(character)
+            } else {
+                if !word.isEmpty { tokens.append(word) }
+                word = ""
+                tokens.append(String(character))
+            }
+        }
+        if !word.isEmpty { tokens.append(word) }
+        return tokens
+    }
+}
+
 /// Puts a rewrite in and takes it back out.
 @MainActor
 struct TyprRewriteEditor {
     let target: KeyboardTextTarget
     var reader: TyprRewriteReader { TyprRewriteReader(target: target) }
 
+    enum Failure: Error, Equatable {
+        /// The host no longer shows what it did when the scope was read; nothing changed.
+        case changed
+        /// A cursor move didn't take after part of the text was replaced.
+        case partial
+    }
+
     /// Replaces the scope with `rewritten`, cursor after it, when the host still shows what
-    /// it showed when the scope was read. nil: it doesn't, and nothing changed.
-    func replace(_ scope: TyprRewrite.Scope, with rewritten: String) async -> TyprRewriteUndo? {
+    /// it showed when the scope was read.
+    func replace(_ scope: TyprRewrite.Scope, with rewritten: String) async -> Result<TyprRewriteUndo, Failure> {
         var context = TyprRewrite.Context(target)
-        guard context == scope.context else { return nil }
-        for step in scope.toEnd {
-            guard let next = await reader.move(step, from: context) else { return nil }
-            context = next
+        guard context == scope.context else { return .failure(.changed) }
+        if scope.kind == .selection {
+            target.insertText(rewritten)
+        } else {
+            for step in scope.toEnd {
+                guard let next = await reader.move(step, from: context) else { return .failure(.changed) }
+                context = next
+            }
+            guard await transform(scope.text, into: rewritten, endingAt: rewritten.utf16.count) else { return .failure(.partial) }
         }
-        if scope.kind != .selection {
-            for _ in 0..<scope.text.count { target.deleteBackward() }
-        }
-        target.insertText(rewritten)
-        return TyprRewriteUndo(
+        return .success(TyprRewriteUndo(
             original: scope.text,
             rewritten: rewritten,
             cursorFromEnd: scope.cursorFromEnd,
             after: target.documentContextAfterInput
-        )
+        ))
     }
 
     /// Puts the original back and the cursor where it was; false when the rewritten text
-    /// isn't right before the cursor any more.
+    /// isn't right before the cursor any more, or a move didn't take.
     func undo(_ undo: TyprRewriteUndo) async -> Bool {
         let before = target.documentContextBeforeInput ?? ""
         let after = target.documentContextAfterInput
@@ -281,14 +364,32 @@ struct TyprRewriteEditor {
         // Either may be cut short by the host's window.
         let sameAfter = shown == was || (!shown.isEmpty && !was.isEmpty && (shown.hasPrefix(was) || was.hasPrefix(shown)))
         guard atEnd, sameAfter, target.selectedText?.isEmpty ?? true else { return false }
-        for _ in 0..<undo.rewritten.count { target.deleteBackward() }
-        target.insertText(undo.original)
-        // Back in the host's windows, which may be shorter than the way back.
-        var remaining = undo.cursorFromEnd
+        return await transform(undo.rewritten, into: undo.original, endingAt: undo.original.utf16.count - undo.cursorFromEnd)
+    }
+
+    /// With the cursor at the end of `old`, edits only its changed spans into `new`, last
+    /// first, and leaves the cursor `end` UTF-16 units into `new`.
+    private func transform(_ old: String, into new: String, endingAt end: Int) async -> Bool {
+        var offsets = [0]
+        for character in old { offsets.append(offsets[offsets.count - 1] + character.utf16.count) }
+        var position = offsets[offsets.count - 1]
+        for hunk in TyprRewriteDiff.hunks(from: old, to: new).reversed() {
+            guard await walk(by: offsets[hunk.end] - position) else { return false }
+            for _ in hunk.start..<hunk.end { target.deleteBackward() }
+            target.insertText(hunk.insert)
+            position = offsets[hunk.start] + hunk.insert.utf16.count
+        }
+        return await walk(by: end - position)
+    }
+
+    /// Moves the cursor in steps no longer than the text the host shows that way.
+    private func walk(by offset: Int) async -> Bool {
+        var remaining = offset
         var context = TyprRewrite.Context(target)
-        while remaining > 0 {
-            let step = min(remaining, max(1, context.before.utf16.count))
-            guard let next = await reader.move(-step, from: context) else { return true }
+        while remaining != 0 {
+            let shown = remaining < 0 ? context.before.utf16.count : (context.after ?? "").utf16.count
+            let step = remaining < 0 ? -min(-remaining, max(1, shown)) : min(remaining, max(1, shown))
+            guard let next = await reader.move(step, from: context) else { return false }
             remaining -= step
             context = next
         }
