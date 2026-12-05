@@ -41,6 +41,7 @@ final class FullKeyboardView: UIView {
     let callout = KeyCalloutView()
     let accentCallout = AccentCalloutView()
     let hexKey = HexKeyControl()
+    let typrRewrite = TyprRewriteController()
     let globeButton = UIButton(type: .custom)
     /// The words' side of the soft edge the recording bar's dots come out of the Hex key behind
     /// (`StripRevealMask`); only while the bar is coming, shown, or going.
@@ -216,13 +217,14 @@ final class FullKeyboardView: UIView {
             self.engine.acceptSuggestion(suggestion)
         }
         stripView.onHoldSuggestion = { [weak self] suggestion in self?.offerVocabulary(suggestion) }
-        stripView.onUndoDictation = { [weak self] in self?.undoDictation() }
+        stripView.onUndoDictation = { [weak self] in if self?.typrUndoRewrite() == false { self?.undoDictation() } }
         stripView.onPaste = { [weak self] in self?.pasteFromClipboard() }
         stripView.onOpenHexFromHint = { [weak self] in self?.openSetupFromHint() }
-        stripView.onDismissNotice = { [weak self] in self?.dismissStripNotice() }
+        stripView.onDismissNotice = { [weak self] in if self?.typrRewriteNoticeTapped(dismiss: true) == false { self?.dismissStripNotice() } }
         stripView.onOpenNotice = { [weak self] in
             guard let self else { return }
             self.keyFeedback()
+            if self.typrRewriteNoticeTapped() { return }
             if self.dictationBlockNotice != nil { return self.model.openHexForDictationBlock() }
             if self.showsAllowPasteHint {
                 self.openPasteSettingsFromHint()
@@ -274,6 +276,7 @@ final class FullKeyboardView: UIView {
         }
         hexKey.typrSwipeEnabled = { [weak self] in self?.model.hasFullAccess == true }
         hexKey.onTyprSwipeDown = { TyprKeyboardModeToggle.shared.switchToMinimal() }
+        typrInstallRewrite()
         hexKey.onTyprKeyDown = { [weak self] in self?.keyFeedback() }
         hexKey.onTyprSpaceTap = { [weak self] in
             guard let self else { return }
@@ -924,11 +927,11 @@ final class FullKeyboardView: UIView {
         }
         stripView.update(
             suggestions: suggestions,
-            showsUndo: lastDictation != nil,
+            showsUndo: lastDictation != nil || typrRewrite.undo != nil,
             statusText: status,
             clipboard: clipboardOffer,
             fullAccessHint: showsFullAccessHint && !model.hasFullAccess,
-            notice: dictationBlockNotice ?? allowPasteNotice ?? vocabularyNotice ?? stoppedNotice ?? translationNotice ?? modelNotice
+            notice: typrRewrite.notice ?? dictationBlockNotice ?? allowPasteNotice ?? vocabularyNotice ?? stoppedNotice ?? translationNotice ?? modelNotice
         )
     }
 
@@ -1356,6 +1359,7 @@ final class FullKeyboardView: UIView {
     }
 
     func hideUndo() {
+        typrRewrite.forgetUndo()
         undoHideWork?.cancel()
         undoHideWork = nil
         if lastDictation != nil {

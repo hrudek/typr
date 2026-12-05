@@ -40,6 +40,8 @@ final class HexKeyControl: UIControl {
     private var typrSwipe = TyprKeySwipe()
     /// Typr: a swipe down (`TyprKeySwipe`) took the press; set only on the full keyboard's key.
     var onTyprSwipeDown: (() -> Void)?
+    /// Typr: a joined key swiped left rewrites the text (`TyprRewrite`).
+    var onTyprSwipeLeft: (() -> Void)?
     /// Typr: whether the swipe can switch now (Full Access); otherwise upstream's gesture gets the move.
     var typrSwipeEnabled: () -> Bool = { false }
     /// Typr: shares a keycap with space (`TyprJoinedSpaceKey`), which the key plane draws; a tap types a space.
@@ -113,12 +115,13 @@ final class HexKeyControl: UIControl {
         typrVoiceLockMoved(to: point)
         let typr: TyprKeySwipe.Decision = typrSwipeEnabled() ? typrSwipe.decide(at: point, state: gesture.state, joinsSpace: typrJoinsSpace) : .upstream
         switch typr {
-        case .claim, .ignore:
+        case .claim, .ignore, .rewrite:
             stopTimer()
             isHighlighted = false
             gesture.cancel()
             onPressAbandoned?()
             if typr == .claim { onTyprSwipeDown?() }
+            if typr == .rewrite { onTyprSwipeLeft?() }
             return true
         case .lock:
             stopTimer()

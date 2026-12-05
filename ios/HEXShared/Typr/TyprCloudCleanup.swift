@@ -207,22 +207,26 @@ nonisolated struct TyprCloudCleaner: Sendable {
     }
 
     /// `knownWords` are the learned spellings the transcript contains (`TyprKnownWords.Index.relevant`).
+    /// The rewrite (`TyprRewriter`) sends its own `system` prompt, `tag`, token limit and timeout.
     static func cleanupRequest(
         _ text: String,
         provider: TyprCloudProvider,
         model: String,
         apiKey: String,
-        knownWords: [String] = []
+        knownWords: [String] = [],
+        system: String = TyprCloudCleaner.instructions,
+        tag: String = "transcript",
+        maxOutputTokens: Int = TyprCloudCleaner.maxOutputTokens,
+        timeout: Duration = TyprCloudCleaner.timeBudget
     ) -> URLRequest {
         let path = provider == .anthropic ? "/messages" : "/chat/completions"
         var request = URLRequest(url: URL(string: baseURL(provider) + path)!)
         request.httpMethod = "POST"
-        request.timeoutInterval = TimeInterval(timeBudget.components.seconds)
+        request.timeoutInterval = TimeInterval(timeout.components.seconds)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         authorize(&request, provider: provider, apiKey: apiKey)
-        let transcript = "<transcript>\n\(text)\n</transcript>"
-        let instructions = TyprKnownWords.promptLine(knownWords).map { Self.instructions + "\n\n" + $0 }
-            ?? Self.instructions
+        let transcript = "<\(tag)>\n\(text)\n</\(tag)>"
+        let instructions = TyprKnownWords.promptLine(knownWords).map { system + "\n\n" + $0 } ?? system
         var body: [String: Any] = ["model": model]
         switch provider {
         case .anthropic:
