@@ -29,20 +29,23 @@ class RoutingTests(unittest.TestCase):
             return dict(line.split('=', 1) for line in output.read_text().splitlines())
 
     def test_routing_matrix(self):
-        for path, tests, build in (
-            ('ios/HEXMobileTests/Example.swift', True, False),
-            ('tests/fixtures/vocabulary/audio/term-hex-1.wav', True, False),
-            ('tests/fixtures/hex-words/a.hexwords', True, False),
-            ('ios/HEXMobile/App.swift', True, True),
-            ('ios/project.yml', True, True),
-            ('ios/unknown-config.xcconfig', True, True),
-            ('.github/typr/app.json', True, True),
-            ('README.md', False, False),
-            ('ios/docs/keyboard.md', False, False),
-            ('src/main.rs', False, False),
-            ('android/app/src/Main.kt', False, False),
-            ('site/index.html', False, False),
-            ('.github/typr/build.sh', False, False),
+        for path, tests, build, lane in (
+            ('ios/HEXMobileTests/Example.swift', True, False, 'full'),
+            ('ios/HEXMobileTests/TyprExampleTests.swift', True, False, 'typr'),
+            ('ios/HEXShared/Typr/TyprExample.swift', True, True, 'typr'),
+            ('ios/HEXMobile/TyprExample.swift', True, True, 'typr'),
+            ('tests/fixtures/vocabulary/audio/term-hex-1.wav', True, False, 'full'),
+            ('tests/fixtures/hex-words/a.hexwords', True, False, 'full'),
+            ('ios/HEXMobile/App.swift', True, True, 'full'),
+            ('ios/project.yml', True, True, 'full'),
+            ('ios/unknown-config.xcconfig', True, True, 'full'),
+            ('.github/typr/app.json', True, True, 'full'),
+            ('README.md', False, False, 'full'),
+            ('ios/docs/keyboard.md', False, False, 'full'),
+            ('src/main.rs', False, False, 'full'),
+            ('android/app/src/Main.kt', False, False, 'full'),
+            ('site/index.html', False, False, 'full'),
+            ('.github/typr/build.sh', False, False, 'full'),
         ):
             base = self.git('rev-parse', 'HEAD')
             self.change(path, 'routing change')
@@ -51,16 +54,31 @@ class RoutingTests(unittest.TestCase):
                 outputs = self.decide(base)
                 self.assertEqual(outputs, {'test': str(tests).lower(),
                                           'build': str(build).lower(),
-                                          'sign': 'testflight' if build else ''})
+                                          'sign': 'testflight' if build else '',
+                                          'tests': lane})
                 self.assertEqual(condition('test', changed=outputs['build'],
                                            test_changed=outputs['test']), tests)
                 self.assertEqual(condition('build', changed=outputs['build']), build)
+
+    def test_typr_lane_needs_every_test_input_to_be_typr_named(self):
+        base = self.git('rev-parse', 'HEAD')
+        self.change('ios/HEXShared/Typr/TyprExample.swift', 'feature')
+        self.change('ios/HEXShared/FullKeyboard/Hook.swift', 'one-line hook in upstream code')
+        self.commit()
+        self.assertEqual(self.decide(base)['tests'], 'full')
+        base = self.git('rev-parse', 'HEAD')
+        self.change('ios/HEXShared/Typr/TyprExample.swift', 'feature 2')
+        self.change('.github/typr/build.sh', 'pipeline only')
+        self.change('docs/x.md', 'docs')
+        self.commit()
+        self.assertEqual(self.decide(base)['tests'], 'typr')
 
     def test_unfetchable_baseline_builds_and_tests_everything(self):
         self.change('README.md', 'docs only')
         self.commit()
         outputs = self.decide('0123456789abcdef0123456789abcdef01234567')
-        self.assertEqual(outputs, {'test': 'true', 'build': 'true', 'sign': 'testflight'})
+        self.assertEqual(outputs, {'test': 'true', 'build': 'true', 'sign': 'testflight',
+                                   'tests': 'full'})
 
     def test_explicit_distributions_ignore_unchanged_baseline(self):
         base = self.git('rev-parse', 'HEAD')
@@ -68,9 +86,7 @@ class RoutingTests(unittest.TestCase):
                                    ('signed-only', 'signed-only')):
             with self.subTest(distribution=distribution):
                 self.assertEqual(self.decide(base, 'workflow_dispatch', distribution),
-                                 {'test': 'true', 'build': 'true', 'sign': sign})
-
-
+                                 {'test': 'true', 'build': 'true', 'sign': sign, 'tests': 'full'})
 
 
 class SignedOnlyTests(unittest.TestCase):

@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       test: ${{ steps.decide.outputs.test }}
+      tests: ${{ steps.decide.outputs.tests }}
       config: ${{ steps.config.outputs.config }}
     steps:
       - name: Require configuration
@@ -103,6 +104,7 @@ jobs:
         id: tests
         env:
           ONLY_TESTING: ${{ inputs.only_testing }}
+          TESTS: ${{ needs.decide.outputs.tests }}
         run: bash .github/typr/test.sh
       - name: Screenshots of the app's scenes (same build, no second compile)
         if: github.event_name == 'workflow_dispatch' && !cancelled() && steps.tests.outcome != 'skipped'
