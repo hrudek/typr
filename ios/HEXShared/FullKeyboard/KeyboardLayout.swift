@@ -1307,6 +1307,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         if commaPeriodKeys {
             Self.addCommaPeriodKeys(to: &drawn, keyWidth: referenceW, gap: m.gap, comma: !noCommaKey)
         }
+        TyprJoinedBottomRow.arrange(&drawn, right: right, keyWidth: referenceW, gap: m.gap)
 
         // Touch targets: split every gap down the middle; outer keys reach the edges, and row 1
         // the gap under the strip (or the strip's bottom band).

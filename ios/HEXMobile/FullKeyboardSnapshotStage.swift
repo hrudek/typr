@@ -272,6 +272,7 @@ struct FullKeyboardSnapshotStage: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 10)
             FullKeyboardFixture(state: state, draft: draft, darkKeyboard: darkApp || darkField)
+                .frame(maxWidth: TyprJoinedBottomRowScenes.width(state))
                 .frame(height: KeyboardLayout.height(for: .portrait, numberRow: FullKeyboardSettings().numberRow)
                     + (state == "emoji-search" ? KeyboardMetrics.for(.portrait).stripHeight : 0)
                     // `--short-by 20`: a view shorter than the keyboard asks for, as iOS gives in Spotlight.
@@ -312,7 +313,7 @@ private struct FullKeyboardFixture: UIViewRepresentable {
         let now: TimeInterval = 10_000
         let warm = KeyboardSnapshot(state: .ready, heartbeat: now - 0.1, expiresAt: now + 14 * 60)
         switch state {
-        case "recording", "live-words":
+        case "recording", "live-words", "recording-locked":
             model.configureFixture(
                 snapshot: KeyboardSnapshot(
                     state: .recording,
@@ -351,7 +352,9 @@ private struct FullKeyboardFixture: UIViewRepresentable {
         }
 
         DictationLanguageFixture.apply(to: model)
+        TyprJoinedBottomRowScenes.prepare(state, target: context.coordinator.target, model: model)
         let view = FullKeyboardView(model: model, target: context.coordinator.target)
+        view.typrLockedAcceptScene(state)
         if state.hasPrefix("emoji") {
             view.emojiOverride = true
             let usage = EmojiFixture.usage()

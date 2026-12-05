@@ -23,6 +23,7 @@ final class KeyboardKeyPlaneView: UIView {
     var lingeringKind: KeyKind? { didSet { if lingeringKind != oldValue { invalidateChanges() } } }
     /// Typr: the Typr key is held down, drawn on the keycap it shares with space (`TyprJoinedSpaceKey`).
     var typrKeyPressed = false { didSet { if typrKeyPressed != oldValue { setNeedsDisplay() } } }
+    var typrSpaceCode: String? { didSet { if typrSpaceCode != oldValue { setNeedsDisplay() } } }
     /// Called on every key going down, for clicks and haptics.
     var onKeyDown: ((KeyKind) -> Void)?
     /// Called when long-press accents open.
@@ -165,8 +166,8 @@ final class KeyboardKeyPlaneView: UIView {
                     context.fillKeycap(frame, fill: fill, shadow: palette.keyShadow, radius: radius)
                 }
                 guard showGlyphs(), let spaceLabel else { continue }
-                drawText(
-                    spaceLabel,
+                drawTyprSpaceLabel(
+                    typrSpaceCode ?? spaceLabel,
                     in: labelFrame,
                     font: .systemFont(ofSize: isLandscape ? 13 : 14.5, weight: .regular),
                     color: palette.keyTextMuted
