@@ -177,6 +177,7 @@ final class HexKeyControl: UIControl {
         if gesture.cancel() == .abandon {
             onPressAbandoned?()
         }
+        if typrHold.cancel() == .pushToTalk { onHoldRelease?() }
     }
 
     private func holdElapsed() {

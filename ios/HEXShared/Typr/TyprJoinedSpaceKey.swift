@@ -218,9 +218,9 @@ extension KeyboardKeyPlaneView {
 /// space and never reaches the host's `onPress` (which arms in-keyboard dictation and opens the
 /// microphone), so no microphone indicator or paused music: the press is held back until the
 /// hold fires and dictation starts. From then on it is push to talk: lifting finishes the
-/// dictation, however long the hold. Sliding up `lockDistance` while it dictates locks it hands
-/// free (`TyprVoiceLock`), as upstream's tap-started one runs, until Done. A key that isn't
-/// joined is upstream's throughout.
+/// dictation, however long the hold, and so does the system cancelling the touch. Sliding up
+/// `lockDistance` while it dictates locks it hands free (`TyprVoiceLock`), as upstream's
+/// tap-started one runs, until Done. A key that isn't joined is upstream's throughout.
 nonisolated struct TyprHoldToTalk: Equatable, Sendable {
     /// The upward slide, after dictation starts, that locks it: about one key row (a 42 to 46 pt
     /// key plus its gap), so a held finger's drift never locks it while a thumb on the bottom row
@@ -293,5 +293,11 @@ nonisolated struct TyprHoldToTalk: Equatable, Sendable {
         default:
             return nil
         }
+    }
+
+    /// What the system taking the touch (a call, Control Center, a system gesture) does: an
+    /// unlocked push to talk finishes as lifting does, a locked dictation runs on; nil: upstream's.
+    func cancel() -> Release? {
+        release(.release)
     }
 }

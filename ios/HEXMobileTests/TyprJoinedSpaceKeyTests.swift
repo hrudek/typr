@@ -311,18 +311,6 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         }
     }
 
-    func testSmallUpwardSlipStillTypesASpace() {
-        for dy in [HexKeyGesture.slop + 1, 25, TyprKeySwipe.minUpDistance - 1] as [CGFloat] {
-            var swipe = TyprKeySwipe()
-            swipe.begin(at: .zero)
-            XCTAssertEqual(swipe.decide(at: CGPoint(x: 0, y: -dy), state: .pressing, joinsSpace: true), .wait, "\(dy)")
-            let (output, release, reported) = press(joinsSpace: true, holdFor: nil)
-            XCTAssertEqual(output, .tap)
-            XCTAssertEqual(release, .typeSpace, "a slip of \(dy) pt")
-            XCTAssertEqual(reported, [], "no microphone")
-        }
-    }
-
     func testUpOnAKeyNotJoinedOpensTheMenu() {
         var swipe = TyprKeySwipe()
         swipe.begin(at: .zero)
@@ -362,6 +350,66 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         XCTAssertEqual(joinedSwipe(8, 12), .wait, "slanted, short of 16 pt")
     }
 
+    // MARK: - The real key
+
+    /// A joined `HexKeyControl` driven through UIKit's tracking entry points, recording what it
+    /// tells its host. Points are offsets from the touch-down point.
+    @MainActor
+    private final class JoinedKey {
+        let control = HexKeyControl(frame: CGRect(x: 0, y: 0, width: 80, height: 44))
+        let origin = CGPoint(x: 40, y: 22)
+        var events: [String] = []
+        var onHold: (() -> Void)?
+
+        init(joinsSpace: Bool = true) {
+            control.typrJoinsSpace = joinsSpace
+            control.typrSwipeEnabled = { true }
+            control.onPress = { [unowned self] _ in events.append("press") }
+            control.onPressAbandoned = { [unowned self] in events.append("abandon") }
+            control.onHold = { [unowned self] in events.append("hold"); onHold?() }
+            control.onHoldRelease = { [unowned self] in events.append("holdRelease") }
+            control.onMenuOpen = { [unowned self] _ in events.append("menu") }
+            control.onMenuRelease = { [unowned self] _ in events.append("menuRelease") }
+            control.onTyprSwipeDown = { [unowned self] in events.append("swipeDown") }
+            control.onTyprSwipeLeft = { [unowned self] in events.append("swipeLeft") }
+            control.onTyprKeyDown = { [unowned self] in events.append("keyDown") }
+            control.onTyprSpaceTap = { [unowned self] in events.append("space") }
+            control.onTyprLock = { [unowned self] in events.append("lock") }
+        }
+
+        func down() { _ = control.beginTracking(TyprTouch(origin), with: nil) }
+        func move(_ dx: CGFloat, _ dy: CGFloat) {
+            _ = control.continueTracking(TyprTouch(CGPoint(x: origin.x + dx, y: origin.y + dy)), with: nil)
+        }
+        func up() { control.endTracking(TyprTouch(origin), with: nil) }
+        func cancel() { control.cancelTracking(with: nil) }
+    }
+
+    /// Down and held until the hold timer fires and dictation starts.
+    private func holdJoinedKey(_ key: JoinedKey) {
+        let fired = expectation(description: "hold")
+        key.onHold = { fired.fulfill() }
+        key.down()
+        wait(for: [fired], timeout: 5)
+        key.onHold = nil
+        XCTAssertEqual(key.events, ["keyDown", "press", "hold"])
+    }
+
+    /// One press that moves to (`dx`, `dy`) before the hold and lifts: what the key told its host.
+    private func swipeJoinedKey(_ dx: CGFloat, _ dy: CGFloat) -> [String] {
+        let key = JoinedKey()
+        key.down()
+        key.move(dx, dy)
+        key.up()
+        return key.events
+    }
+
+    func testSmallUpwardSlipStillTypesASpace() {
+        for dy in [HexKeyGesture.slop + 1, 25, TyprKeySwipe.minUpDistance - 1] as [CGFloat] {
+            XCTAssertEqual(swipeJoinedKey(0, -dy), ["keyDown", "space"], "a slip of \(dy) pt: a space, no menu, no microphone")
+        }
+    }
+
     func testDiagonalsAndSlantedUpDoNothing() {
         let dead: [(CGFloat, CGFloat)] = [
             (30, 30), (-30, 30), (30, -30), (-30, -30), (28, 32), (32, 28), // about 45 degrees
@@ -369,14 +417,132 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         ]
         for (dx, dy) in dead {
             XCTAssertEqual(joinedSwipe(dx, dy), .ignore, "\(dx), \(dy)")
+            XCTAssertEqual(swipeJoinedKey(dx, dy), ["keyDown", "abandon"], "\(dx), \(dy): lifting does nothing")
         }
-        var gesture = HexKeyGesture()
-        var hold = TyprHoldToTalk()
-        gesture.touchDown(at: .zero)
-        XCTAssertNil(hold.touchDown(pressedAt: 42, at: .zero, joinsSpace: true))
-        gesture.cancel()
-        XCTAssertEqual(gesture.holdElapsed(), .ignored, "the hold never fires after")
-        XCTAssertNil(hold.release(gesture.touchUp()), "lifting does nothing")
+        let key = JoinedKey()
+        let hold = expectation(description: "no hold")
+        hold.isInverted = true
+        key.onHold = { hold.fulfill() }
+        key.down()
+        key.move(30, 30)
+        wait(for: [hold], timeout: HexKeyGesture.holdDuration + 0.3)
+        XCTAssertEqual(key.events, ["keyDown", "abandon"], "the hold never fires after")
+    }
+
+    func testQuickSwipeUpOnTheKeyDictatesLockedAndTheLiftKeepsIt() {
+        let key = JoinedKey()
+        key.down()
+        key.move(0, -TyprKeySwipe.minUpDistance / 2)
+        XCTAssertEqual(key.events, ["keyDown"], "no menu and no microphone on the way up")
+        key.move(0, -TyprKeySwipe.minUpDistance)
+        XCTAssertEqual(key.events, ["keyDown", "press", "hold", "lock"])
+        key.up()
+        XCTAssertEqual(key.events, ["keyDown", "press", "hold", "lock"], "the lift finishes nothing: Done does")
+    }
+
+    func testDirectionsAtTheirEdges() {
+        let nudge: CGFloat = 1e-6
+        func at(_ degreesOffUp: CGFloat, _ distance: CGFloat = 60) -> (CGFloat, CGFloat) {
+            let a = degreesOffUp * .pi / 180
+            return (distance * sin(a), -distance * cos(a))
+        }
+        let up = TyprKeySwipe.upConeDegrees
+        for side: CGFloat in [1, -1] {
+            let inside = at(up - nudge), outside = at(up + nudge)
+            XCTAssertEqual(swipeJoinedKey(side * inside.0, inside.1), ["keyDown", "press", "hold", "lock"], "up, at its \(up)° edge")
+            XCTAssertEqual(swipeJoinedKey(side * outside.0, outside.1), ["keyDown", "abandon"], "just past up's edge")
+        }
+        let down = 180 - (45 - TyprKeySwipe.diagonalDeadZoneDegrees)
+        XCTAssertEqual(down, 142.5)
+        for side: CGFloat in [1, -1] {
+            let inside = at(down + nudge, 30), outside = at(down - nudge, 30)
+            XCTAssertEqual(swipeJoinedKey(side * inside.0, inside.1), ["keyDown", "abandon", "swipeDown"], "down, at its 37.5° edge")
+            XCTAssertEqual(swipeJoinedKey(side * outside.0, outside.1), ["keyDown", "abandon"], "just past down's edge")
+        }
+    }
+
+    func testTheRealKeyIsPushToTalk() {
+        let key = JoinedKey()
+        holdJoinedKey(key)
+        key.up()
+        XCTAssertEqual(key.events, ["keyDown", "press", "hold", "holdRelease"])
+    }
+
+    func testACancelledPushToTalkFinishesAsTheLiftDoes() {
+        let key = JoinedKey()
+        holdJoinedKey(key)
+        key.move(0, -TyprHoldToTalk.lockDistance / 2)
+        key.cancel()
+        XCTAssertEqual(key.events, ["keyDown", "press", "hold", "holdRelease"], "a call or Control Center took the touch")
+    }
+
+    func testACancelledLockedDictationRunsOn() {
+        let key = JoinedKey()
+        holdJoinedKey(key)
+        key.move(0, -TyprHoldToTalk.lockDistance)
+        key.cancel()
+        XCTAssertEqual(key.events, ["keyDown", "press", "hold", "lock"], "Done finishes it")
+
+        let swiped = JoinedKey()
+        swiped.down()
+        swiped.move(0, -TyprKeySwipe.minUpDistance)
+        swiped.cancel()
+        XCTAssertEqual(swiped.events, ["keyDown", "press", "hold", "lock"], "started locked by a quick swipe up")
+    }
+
+    func testACancelledPressBeforeTheHoldOnlyAbandons() {
+        let key = JoinedKey()
+        key.down()
+        key.cancel()
+        XCTAssertEqual(key.events, ["keyDown", "abandon"])
+    }
+
+    func testACancelledHoldApartFromSpaceKeepsUpstreamsLatch() {
+        let key = JoinedKey(joinsSpace: false)
+        let fired = expectation(description: "hold")
+        key.onHold = { fired.fulfill() }
+        key.down()
+        wait(for: [fired], timeout: 5)
+        key.cancel()
+        XCTAssertEqual(key.events, ["press", "hold"], "upstream: a cancelled hold keeps dictating")
+    }
+
+    /// Recording starting cancels the key plane's touches; the Typr key's own touch stays, so a
+    /// fresh push to talk runs until the lift, and a cancel after that still finishes it.
+    func testRecordingStartingKeepsTheNewPushToTalk() {
+        let settings = TyprSettings.shared
+        let wasJoined = settings.joinedSpaceKey
+        settings.joinedSpaceKey = true
+        defer { settings.joinedSpaceKey = wasJoined }
+        for ending in ["lift", "cancel"] {
+            let t0 = 40_000.0
+            let model = KeyboardViewModel()
+            var starts = 0, stops = 0
+            model.onDictateTap = { starts += 1 }
+            model.onStopTap = { stops += 1 }
+            model.applyBridgeState(
+                hasFullAccess: true,
+                snapshot: KeyboardSnapshot(state: .failed, heartbeat: t0, expiresAt: t0 + 900, message: "", messageAt: t0),
+                isModelInstalled: true, style: .polished, now: t0 + 1, animated: false
+            )
+            XCTAssertEqual(model.route, .warm)
+            let full = FullKeyboardView(model: model, target: FixtureTextTarget())
+            full.frame = CGRect(x: 0, y: 0, width: 402, height: 262)
+            full.layoutIfNeeded()
+            let key = full.hexKey
+            XCTAssertTrue(key.typrJoinsSpace)
+            let point = CGPoint(x: key.bounds.midX, y: key.bounds.midY)
+            let held = expectation(description: "hold")
+            let onHold = key.onHold
+            key.onHold = { onHold?(); held.fulfill() }
+            _ = key.beginTracking(TyprTouch(point), with: nil)
+            wait(for: [held], timeout: 5)
+            XCTAssertEqual(starts, 1)
+            full.setRecording(true)
+            XCTAssertEqual(stops, 0, "\(ending): starting to record ends nothing")
+            if ending == "lift" { key.endTracking(TyprTouch(point), with: nil) } else { key.cancelTracking(with: nil) }
+            XCTAssertEqual(stops, 1, "\(ending) finishes it")
+        }
     }
 
     func testDeadZoneConstants() {
