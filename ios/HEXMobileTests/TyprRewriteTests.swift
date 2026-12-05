@@ -92,7 +92,8 @@ final class TyprRewriteTests: XCTestCase {
         XCTAssertEqual(scope.kind, .selection)
         XCTAssertEqual(scope.text, "Um, so, rewrite this part.")
         XCTAssertEqual(field.moves, 0, "a selection is read without moving")
-        let undo = try XCTUnwrap(await TyprRewriteEditor(target: field).replace(scope, with: "Rewrite this part."))
+        let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Rewrite this part.")
+        let undo = try XCTUnwrap(replaced)
         XCTAssertEqual(field.text, "Keep this. Rewrite this part. Keep that.")
         XCTAssertEqual(undo.original, "Um, so, rewrite this part.")
     }
@@ -114,9 +115,11 @@ final class TyprRewriteTests: XCTestCase {
         let field = TyprRewriteField(text, cursor: 10, window: 6)
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
         XCTAssertEqual(scope.text, text)
-        let undo = try XCTUnwrap(await TyprRewriteEditor(target: field).replace(scope, with: "Hallo 👋🏽 zusammen."))
+        let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Hallo 👋🏽 zusammen.")
+        let undo = try XCTUnwrap(replaced)
         XCTAssertEqual(field.text, "Hallo 👋🏽 zusammen.")
-        XCTAssertTrue(await TyprRewriteEditor(target: field).undo(undo))
+        let undone = await TyprRewriteEditor(target: field).undo(undo)
+        XCTAssertTrue(undone)
         XCTAssertEqual(field.text, text)
         XCTAssertEqual(field.cursor, 10)
     }
@@ -130,9 +133,11 @@ final class TyprRewriteTests: XCTestCase {
         XCTAssertEqual(scope.kind, .paragraph(reason: TyprRewrite.Message.paragraphUnreadable))
         XCTAssertEqual(scope.text, "So, um, this one gets rewritten.")
         field.dropsMoves = false
-        let undo = try XCTUnwrap(await TyprRewriteEditor(target: field).replace(scope, with: "This one is rewritten."))
+        let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "This one is rewritten.")
+        let undo = try XCTUnwrap(replaced)
         XCTAssertEqual(field.text, "First paragraph stays.\nThis one is rewritten.\nLast one stays.")
-        XCTAssertTrue(await TyprRewriteEditor(target: field).undo(undo))
+        let undone = await TyprRewriteEditor(target: field).undo(undo)
+        XCTAssertTrue(undone)
         XCTAssertEqual(field.text, text)
         XCTAssertEqual(field.cursor, cursor)
     }
@@ -149,7 +154,8 @@ final class TyprRewriteTests: XCTestCase {
     func testNoParagraphBoundaryInSightRefusesRatherThanRewritingPart() async {
         let field = TyprRewriteField(long, cursor: long.utf16.count / 2, window: 50)
         field.dropsMoves = true
-        XCTAssertEqual(await read(field), .refused(TyprRewrite.Message.unreadable))
+        let result = await read(field)
+        XCTAssertEqual(result, .refused(TyprRewrite.Message.unreadable))
         XCTAssertEqual(field.text, long)
         XCTAssertEqual(field.cursor, long.utf16.count / 2)
     }
@@ -157,7 +163,8 @@ final class TyprRewriteTests: XCTestCase {
     func testAHostThatHidesTheTextAfterTheCursorIsNotRewrittenWhole() async {
         let field = TyprRewriteField("One line\nand the cursor here", cursor: 12)
         field.hidesAfter = true
-        XCTAssertEqual(await read(field), .refused(TyprRewrite.Message.unreadable))
+        let result = await read(field)
+        XCTAssertEqual(result, .refused(TyprRewrite.Message.unreadable))
     }
 
     func testSecureAndNonProseFieldsAreRefused() {
@@ -179,9 +186,11 @@ final class TyprRewriteTests: XCTestCase {
         let cursor = (text as NSString).range(of: "release").location
         let field = TyprRewriteField(text, cursor: cursor, window: 20)
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
-        let undo = try XCTUnwrap(await TyprRewriteEditor(target: field).replace(scope, with: "Hi team,\n\nThe release is on Friday 12 June: https://example.com/notes.\n\nThanks!"))
+        let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Hi team,\n\nThe release is on Friday 12 June: https://example.com/notes.\n\nThanks!")
+        let undo = try XCTUnwrap(replaced)
         XCTAssertNotEqual(field.text, text)
-        XCTAssertTrue(await TyprRewriteEditor(target: field).undo(undo))
+        let undone = await TyprRewriteEditor(target: field).undo(undo)
+        XCTAssertTrue(undone)
         XCTAssertEqual(field.text, text)
         XCTAssertEqual(field.cursor, cursor)
     }
@@ -198,9 +207,11 @@ final class TyprRewriteTests: XCTestCase {
     func testUndoAfterAnotherEditDoesNothing() async throws {
         let field = TyprRewriteField("Some text here.")
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
-        let undo = try XCTUnwrap(await TyprRewriteEditor(target: field).replace(scope, with: "Text."))
+        let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Text.")
+        let undo = try XCTUnwrap(replaced)
         field.insertText(" Typed")
-        XCTAssertFalse(await TyprRewriteEditor(target: field).undo(undo))
+        let undone = await TyprRewriteEditor(target: field).undo(undo)
+        XCTAssertFalse(undone)
         XCTAssertEqual(field.text, "Text. Typed")
     }
 

@@ -107,7 +107,8 @@ final class TyprRewriteMeasureTests: XCTestCase {
         XCTAssertEqual(scope.kind, .field, name)
         XCTAssertEqual(scope.text, text, "\(name): read whole")
         let rewritten = String(text.prefix(text.count * 2 / 3))
-        let undo = try XCTUnwrap(await TyprRewriteEditor(target: target).replace(scope, with: rewritten), name)
+        let edit = await TyprRewriteEditor(target: target).replace(scope, with: rewritten)
+        let undo = try XCTUnwrap(edit, name)
         let t2 = clock.now
         let replaced = input.text(in: try XCTUnwrap(input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)))
         XCTAssertEqual(replaced, rewritten, "\(name): replaced")
