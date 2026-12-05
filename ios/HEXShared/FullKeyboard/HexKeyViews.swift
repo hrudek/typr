@@ -53,8 +53,11 @@ final class HexKeyControl: UIControl {
     /// Typr: a joined key went down (the space bar's click), with `onPress` held back until a hold.
     var onTyprKeyDown: (() -> Void)?
     var onTyprSpaceTap: (() -> Void)?
-    private var typrHold = TyprHoldToTalk()
+    var typrHold = TyprHoldToTalk()
     var onTyprHighlight: ((Bool) -> Void)?
+    /// Typr: an upward slide locked the joined key's dictation hands free (`TyprVoiceLock`).
+    var onTyprLock: (() -> Void)?
+    var typrLockHint: TyprVoiceLockHint?
     private var holdWork: DispatchWorkItem?
 
     override init(frame: CGRect) {
@@ -101,12 +104,13 @@ final class HexKeyControl: UIControl {
         holdWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + HexKeyGesture.holdDuration, execute: work)
         let pressedAt = Date().timeIntervalSince1970 - max(0, ProcessInfo.processInfo.systemUptime - touch.timestamp)
-        if let at = typrHold.touchDown(pressedAt: pressedAt, joinsSpace: typrJoinsSpace) { onPress?(at) } else { onTyprKeyDown?() }
+        if let at = typrHold.touchDown(pressedAt: pressedAt, at: touch.location(in: self), joinsSpace: typrJoinsSpace) { onPress?(at) } else { onTyprKeyDown?() }
         return true
     }
 
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         let point = touch.location(in: self)
+        typrVoiceLockMoved(to: point)
         let typr: TyprKeySwipe.Decision = typrSwipeEnabled() ? typrSwipe.decide(at: point, state: gesture.state) : .upstream
         switch typr {
         case .claim:
@@ -139,7 +143,8 @@ final class HexKeyControl: UIControl {
         stopTimer()
         isHighlighted = false
         let output = gesture.touchUp()
-        switch typrHold.release(output, at: ProcessInfo.processInfo.systemUptime) {
+        typrVoiceLockEnded()
+        switch typrHold.release(output) {
         case .typeSpace: onTyprSpaceTap?(); return
         case .latch: return
         case .pushToTalk, nil: break
@@ -158,6 +163,7 @@ final class HexKeyControl: UIControl {
 
     override func cancelTracking(with event: UIEvent?) {
         stopTimer()
+        typrVoiceLockEnded()
         isHighlighted = false
         if gesture.cancel() == .abandon {
             onPressAbandoned?()
@@ -168,8 +174,9 @@ final class HexKeyControl: UIControl {
         holdWork = nil
         guard gesture.holdElapsed() == .hold else { return }
         isHighlighted = false
-        if let at = typrHold.holdFired(at: ProcessInfo.processInfo.systemUptime) { onPress?(at) }
+        if let at = typrHold.holdFired() { onPress?(at) }
         onHold?()
+        typrVoiceLockBegan()
     }
 
     private func stopTimer() {
