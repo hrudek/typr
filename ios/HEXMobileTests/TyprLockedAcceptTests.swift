@@ -26,6 +26,9 @@ final class TyprLockedAcceptTests: XCTestCase {
         let target: FixtureTextTarget
         let full: FullKeyboardView
         var starts = 0, stops = 0, dones = 0
+        /// The next starts bail out before the phase changes, as `startWarmDictation`'s guard
+        /// does when the warm session is gone.
+        var startBails = false
         var key: HexKeyControl { full.hexKey }
         var center: CGPoint { CGPoint(x: key.bounds.midX, y: key.bounds.midY) }
 
@@ -38,7 +41,13 @@ final class TyprLockedAcceptTests: XCTestCase {
             self.model = model
             self.target = target
             full = FullKeyboardView(model: model, target: target)
-            model.onDictateTap = { [unowned self] in starts += 1 }
+            // As `startWarmDictation`: a start that takes sends its command, which moves the
+            // phase to starting at once.
+            model.onDictateTap = { [unowned self] in
+                starts += 1
+                guard !startBails else { return }
+                model.setPendingCommand(.init(kind: .start, jobID: "job", sentAt: t0 + 1), now: t0 + 1, animated: false)
+            }
             model.onStopTap = { [unowned self] in stops += 1 }
             full.frame = CGRect(x: 0, y: 0, width: 402, height: 262)
             set(.ready, t0: t0)
@@ -240,6 +249,46 @@ final class TyprLockedAcceptTests: XCTestCase {
         XCTAssertTrue(keyboard.key.isHidden || keyboard.key.alpha == 0, "as recording leaves it")
     }
 
+    // MARK: - A lock whose dictation never starts
+
+    func testALockWhoseStartBailsOutArmsNoLaterDictation() {
+        let keyboard = Keyboard(joined: true, t0: t0)
+        keyboard.startBails = true
+        swipeLock(keyboard)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertEqual(keyboard.model.dotScopePhase, .idle, "the start bailed out: no phase change")
+        XCTAssertFalse(keyboard.full.showsRecording)
+        XCTAssertEqual(keyboard.key.typrAccept.state, .off)
+        XCTAssertTrue(keyboard.showsNormalKey)
+
+        // The next dictation is push to talk, not locked.
+        keyboard.startBails = false
+        hold(keyboard)
+        keyboard.set(.recording, t0: t0)
+        XCTAssertTrue(keyboard.full.showsRecording)
+        XCTAssertFalse(keyboard.isAccepting, "no checkmark")
+        XCTAssertTrue(keyboard.showsNormalKey)
+        keyboard.up()
+        XCTAssertEqual(keyboard.stops, 1, "lifting finishes it through push to talk's stop")
+        XCTAssertEqual(keyboard.dones, 0, "nothing accepted")
+        keyboard.set(.ready, t0: t0)
+        XCTAssertEqual(keyboard.key.typrAccept.state, .off)
+    }
+
+    func testALockedDictationEndsWithItsView() {
+        let keyboard = Keyboard(joined: true, t0: t0)
+        swipeLock(keyboard)
+        keyboard.set(.recording, t0: t0)
+        XCTAssertTrue(keyboard.isAccepting)
+        // The keyboard comes back with a new view on the same session: the lock was the old one's.
+        let view = FullKeyboardView(model: keyboard.model, target: keyboard.target)
+        view.frame = keyboard.full.frame
+        view.prepareForField()
+        view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertEqual(view.hexKey.typrAccept.state, .off)
+    }
+
     // MARK: - Unchanged
 
     func testUnlockedPushToTalkAndTapAreUnchanged() {
@@ -260,6 +309,7 @@ final class TyprLockedAcceptTests: XCTestCase {
     func testNothingChangesWithTheSettingOff() {
         let keyboard = Keyboard(joined: false, t0: t0)
         XCTAssertFalse(keyboard.key.typrJoinsSpace)
+        keyboard.set(.recording, t0: t0)
         keyboard.full.typrSyncLockedAccept(locked: true)
         keyboard.set(.recording, t0: t0)
         XCTAssertEqual(keyboard.key.typrAccept.state, .off)
@@ -273,15 +323,25 @@ final class TyprLockedAcceptTests: XCTestCase {
         unlocked.sync(phase: .recording)
         XCTAssertEqual(unlocked.state, .off, "not locked")
         unlocked.sync(phase: .idle)
-        unlocked.lock()
+        unlocked.lock(phase: .idle)
         unlocked.sync(phase: .idle)
         XCTAssertEqual(unlocked.state, .off)
 
+        var bailed = TyprLockedAccept()
+        for phase in [DotScopePhase.idle, .failed, .processing] {
+            bailed.lock(phase: phase)
+            bailed.sync(phase: phase)
+            bailed.sync(phase: .starting)
+            bailed.sync(phase: .recording)
+            XCTAssertEqual(bailed.state, .off, "a lock while \(phase) has no dictation of its own")
+            bailed.sync(phase: .idle)
+        }
+
         var accept = TyprLockedAccept()
-        accept.lock()
-        XCTAssertEqual(accept.state, .off)
         accept.sync(phase: .idle)
         accept.sync(phase: .starting)
+        accept.lock(phase: .starting)
+        XCTAssertEqual(accept.state, .off)
         XCTAssertEqual(accept.state, .off, "✓ is a spinner while the microphone starts")
         accept.sync(phase: .recording)
         XCTAssertEqual(accept.state, .accepting)
@@ -297,7 +357,8 @@ final class TyprLockedAcceptTests: XCTestCase {
         accept.sync(phase: .recording)
         XCTAssertEqual(accept.state, .off, "the lock was that dictation's")
 
-        accept.lock()
+        accept.sync(phase: .starting)
+        accept.lock(phase: .starting)
         accept.sync(phase: .failed)
         accept.sync(phase: .recording)
         XCTAssertEqual(accept.state, .off, "a failed start drops the lock")

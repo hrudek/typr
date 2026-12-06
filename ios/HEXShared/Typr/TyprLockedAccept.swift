@@ -20,22 +20,24 @@ nonisolated struct TyprLockedAccept: Equatable, Sendable {
     private(set) var state = State.off
     /// The press under way is an accepting tap (it began while accepting).
     private(set) var isPressing = false
+    /// Only ever set while a dictation runs: the lock belongs to that dictation.
     private var armed = false
-    private var wasDictating = false
 
-    /// The joined key's dictation locked.
-    mutating func lock() {
-        armed = true
+    /// The joined key's dictation locked, `phase` being the keyboard's phase at that moment. A
+    /// lock starts its dictation first (`onHold`, then `onTyprLock`), and a start that took has
+    /// already moved the phase to starting; one that bailed out left it idle or failed, so its
+    /// lock arms nothing and no later dictation inherits it.
+    mutating func lock(phase: DotScopePhase) {
+        if phase == .starting || phase == .recording { armed = true }
     }
 
     /// The keyboard's dictation phase changed.
     mutating func sync(phase: DotScopePhase) {
-        let dictating = phase == .starting || phase == .recording || phase == .processing
-        if phase == .failed || (wasDictating && !dictating) {
+        guard phase == .starting || phase == .recording || phase == .processing else {
             armed = false
             state = .off
+            return
         }
-        wasDictating = dictating
         guard armed, state != .accepted else { return }
         state = phase == .recording ? .accepting : .off
     }
@@ -149,8 +151,9 @@ extension FullKeyboardView {
     /// again, and the end of the recording brings it back as usual (`setRecording`).
     func typrSyncLockedAccept(locked: Bool = false) {
         let was = hexKey.typrAccept.state
-        if locked, hexKey.typrJoinsSpace, model.route.dictatesInPlace { hexKey.typrAccept.lock() }
-        hexKey.typrAccept.sync(phase: model.dotScopePhase)
+        let phase = model.dotScopePhase
+        if locked, hexKey.typrJoinsSpace, model.route.dictatesInPlace { hexKey.typrAccept.lock(phase: phase) }
+        hexKey.typrAccept.sync(phase: phase)
         let now = hexKey.typrAccept.state
         guard now != was, showsRecording else { return }
         if now == .accepting {
