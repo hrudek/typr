@@ -269,9 +269,15 @@ final class TyprLockedAcceptTests: XCTestCase {
     // MARK: - State
 
     func testStateFollowsThePhase() {
+        var unlocked = TyprLockedAccept()
+        unlocked.sync(phase: .recording)
+        XCTAssertEqual(unlocked.state, .off, "not locked")
+        unlocked.sync(phase: .idle)
+        unlocked.lock()
+        unlocked.sync(phase: .idle)
+        XCTAssertEqual(unlocked.state, .off)
+
         var accept = TyprLockedAccept()
-        accept.sync(phase: .recording)
-        XCTAssertEqual(accept.state, .off, "not locked")
         accept.lock()
         XCTAssertEqual(accept.state, .off)
         accept.sync(phase: .idle)
