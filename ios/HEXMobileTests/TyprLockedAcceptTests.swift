@@ -22,21 +22,24 @@ final class TyprLockedAcceptTests: XCTestCase {
     /// A warm keyboard 402 pt wide with the joined key, counting what reaches the host.
     @MainActor
     private final class Keyboard {
-        let model = KeyboardViewModel()
-        let target = FixtureTextTarget()
+        let model: KeyboardViewModel
+        let target: FixtureTextTarget
         let full: FullKeyboardView
-        var starts = 0, stops = 0, cancels = 0, dones = 0
+        var starts = 0, stops = 0, dones = 0
         var key: HexKeyControl { full.hexKey }
         var center: CGPoint { CGPoint(x: key.bounds.midX, y: key.bounds.midY) }
 
         init(joined: Bool, t0: TimeInterval, type: UIKeyboardType = .default) {
             TyprSettings.shared.joinedSpaceKey = joined
             TyprJoinedBottomRow.enabledOverride = nil
+            let model = KeyboardViewModel()
+            let target = FixtureTextTarget()
             target.keyboardType = type
+            self.model = model
+            self.target = target
+            full = FullKeyboardView(model: model, target: target)
             model.onDictateTap = { [unowned self] in starts += 1 }
             model.onStopTap = { [unowned self] in stops += 1 }
-            model.onCancelTap = { [unowned self] in cancels += 1 }
-            full = FullKeyboardView(model: model, target: target)
             full.frame = CGRect(x: 0, y: 0, width: 402, height: 262)
             set(.ready, t0: t0)
             full.prepareForField()
