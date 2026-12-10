@@ -3,7 +3,8 @@ import XCTest
 @testable import HEX
 
 /// A host field as a keyboard sees it: the cursor in UTF-16 units, `window` characters shown
-/// either side of it (nil: all), and hosts that drop moves or hide what follows the cursor.
+/// either side of it (nil: all), and hosts that drop moves, show one late, or hide what follows
+/// the cursor.
 @MainActor
 final class TyprRewriteField: KeyboardTextTarget {
     var text: String
@@ -17,6 +18,12 @@ final class TyprRewriteField: KeyboardTextTarget {
     /// nil, not "", for nothing after the cursor, as real proxies answer at the end of the text.
     var nilAtEnd = false
     var moves = 0
+    /// The move with this number shows only `lag` after it was made, as a busy host's.
+    var slowMove: Int?
+    var lag: Duration = .zero
+    private var pending: (offset: Int, at: ContinuousClock.Instant)?
+    /// Runs after each move the host takes, with its number.
+    var afterMove: ((Int) -> Void)?
     /// Runs after each `insertText`, as a host's own edit or a stray key would.
     var afterInsert: (() -> Void)?
     var autocapitalizationType: UITextAutocapitalizationType? = .sentences
@@ -37,18 +44,20 @@ final class TyprRewriteField: KeyboardTextTarget {
     private var ns: NSString { text as NSString }
     var hasText: Bool { !text.isEmpty }
     var documentContextBeforeInput: String? {
+        land()
         let before = ns.substring(to: cursor)
         return window.map { String(before.suffix($0)) } ?? before
     }
 
     var documentContextAfterInput: String? {
+        land()
         guard !hidesAfter else { return nil }
         let after = ns.substring(from: cursor + selection)
         if nilAtEnd, after.isEmpty { return nil }
         return window.map { String(after.prefix($0)) } ?? after
     }
 
-    var selectedText: String? { selection > 0 ? ns.substring(with: NSRange(location: cursor, length: selection)) : nil }
+    var selectedText: String? { land(); return selection > 0 ? ns.substring(with: NSRange(location: cursor, length: selection)) : nil }
 
     func select(_ part: String) {
         let range = ns.range(of: part)
@@ -59,8 +68,24 @@ final class TyprRewriteField: KeyboardTextTarget {
     func adjustTextPosition(byCharacterOffset offset: Int) {
         moves += 1
         guard !dropsMoves, moves != dropsMove else { return }
+        if moves == slowMove {
+            pending = (offset, ContinuousClock.now + lag)
+            return
+        }
+        shift(offset)
+        afterMove?(moves)
+    }
+
+    private func shift(_ offset: Int) {
         selection = 0
         cursor = max(0, min(text.utf16.count, cursor + offset))
+    }
+
+    /// Shows the slow move once its lag is up.
+    private func land() {
+        guard let move = pending, ContinuousClock.now >= move.at else { return }
+        pending = nil
+        shift(move.offset)
     }
 
     func insertText(_ inserted: String) {
@@ -243,6 +268,157 @@ final class TyprRewriteTests: XCTestCase {
         let replaced = await TyprRewriteEditor(target: field).replace(scope, with: "Other text.")
         XCTAssertEqual(replaced, .changed)
         XCTAssertEqual(field.text, "Some text here. More.")
+    }
+
+    func testASlowHostIsReadAndReplacedWhole() async throws {
+        let middle = long.utf16.count / 2
+        let field = TyprRewriteField(long, cursor: middle, window: 40)
+        field.slowMove = 1
+        field.lag = .milliseconds(400)
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        XCTAssertEqual(scope.kind, .field, "a move that shows after 400 ms is waited for")
+        XCTAssertEqual(scope.text, long)
+        XCTAssertEqual(field.cursor, middle)
+        let rewritten = long.replacingOccurrences(of: "um, basically ", with: "")
+        let replaced = await TyprRewriteEditor(target: field).replace(scope, with: rewritten)
+        _ = try replaced.get()
+        XCTAssertEqual(field.text, rewritten)
+    }
+
+    func testAHostShowingOtherWindowsAtReplaceStillReplaces() async throws {
+        let rewritten = long.replacingOccurrences(of: "um, basically ", with: "")
+        for later in [40, nil] as [Int?] {
+            let field = TyprRewriteField(long, cursor: long.utf16.count / 2, window: 12)
+            guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+            field.window = later
+            let replaced = await TyprRewriteEditor(target: field).replace(scope, with: rewritten)
+            _ = try replaced.get()
+            XCTAssertEqual(field.text, rewritten, "window \(String(describing: later))")
+        }
+    }
+
+    func testACursorStepTheHostNeverShowsIsNotATextChange() async throws {
+        let text = "Some text here."
+        let field = TyprRewriteField(text)
+        field.dropsMove = 2
+        let result = await read(field)
+        XCTAssertEqual(result, .refused(TyprRewrite.Message.cursorLost), "the step back to the cursor never showed")
+        XCTAssertEqual(field.text, text)
+
+        let replacing = TyprRewriteField(twoChanges, cursor: 30, window: 25)
+        guard case .scope(let scope) = await read(replacing) else { return XCTFail("refused") }
+        replacing.dropsMove = replacing.moves + 1
+        let outcome = await TyprRewriteEditor(target: replacing).replace(scope, with: twoChangesRewritten)
+        XCTAssertEqual(outcome, .cursorLost, "the step to the first change never showed")
+        XCTAssertEqual(replacing.text, twoChanges)
+    }
+
+    func testAReturnStepTheHostNeverShowsFailsEvenWhereTheTextRepeats() async {
+        let text = String(repeating: "abcd", count: 4)
+        let field = TyprRewriteField(text, cursor: 8, window: 2)
+        field.dropsMove = 7
+        let result = await read(field)
+        XCTAssertEqual(result, .refused(TyprRewrite.Message.cursorLost), "\"abcd\" two characters back looks like the start")
+        XCTAssertEqual(field.text, text)
+    }
+
+    func testTextAddedAtAFieldsEdgeIsATextChange() async throws {
+        let text = "Some text here."
+        for edit in ["start", "end"] {
+            let field = TyprRewriteField(text, cursor: 5)
+            guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+            if edit == "start" {
+                field.text = "More. " + text
+                field.cursor += 6
+            } else {
+                field.text += " More."
+            }
+            let outcome = await TyprRewriteEditor(target: field).replace(scope, with: "Other text.")
+            XCTAssertEqual(outcome, .changed, "text added at the \(edit), the cursor where it was")
+            XCTAssertEqual(field.text.count, text.count + 6)
+        }
+    }
+
+    func testTextAddedWhileTheReaderReturnsIsATextChange() async {
+        let text = "Some text here."
+        let field = TyprRewriteField(text)
+        field.afterMove = { move in
+            if move == 2 { field.text += " More." }
+        }
+        let result = await read(field)
+        XCTAssertEqual(result, .refused(TyprRewrite.Message.changed), "the cursor is back at the end, with text after it")
+        XCTAssertEqual(field.cursor, text.utf16.count)
+    }
+
+    func testTextChangedAroundAnUnchangedSelectionIsATextChange() async throws {
+        let field = TyprRewriteField("Keep this. Rewrite this part. Keep that.")
+        field.select("Rewrite this part.")
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        field.text = "Keep THIS. Rewrite this part. Keep that."
+        let outcome = await TyprRewriteEditor(target: field).replace(scope, with: "Rewritten.")
+        XCTAssertEqual(outcome, .changed)
+        XCTAssertEqual(field.text, "Keep THIS. Rewrite this part. Keep that.")
+    }
+
+    func testTextAddedAtAFieldsEdgeAroundASelectionIsATextChange() async throws {
+        let first = TyprRewriteField("Rewrite this part. Keep that.")
+        first.select("Rewrite this part.")
+        guard case .scope(let atStart) = await read(first) else { return XCTFail("refused") }
+        first.text = "X Rewrite this part. Keep that."
+        first.cursor += 2
+        let prepended = await TyprRewriteEditor(target: first).replace(atStart, with: "Rewritten.")
+        XCTAssertEqual(prepended, .changed)
+        XCTAssertEqual(first.text, "X Rewrite this part. Keep that.")
+
+        let second = TyprRewriteField("Keep this. Rewrite this part.")
+        second.select("Rewrite this part.")
+        guard case .scope(let atEnd) = await read(second) else { return XCTFail("refused") }
+        second.text = "Keep this. Rewrite this part. More."
+        let appended = await TyprRewriteEditor(target: second).replace(atEnd, with: "Rewritten.")
+        XCTAssertEqual(appended, .changed)
+        XCTAssertEqual(second.text, "Keep this. Rewrite this part. More.")
+    }
+
+    func testTextTypedAtTheFieldsStartStopsAParagraphRewrite() async throws {
+        let field = TyprRewriteField("Um, rewrite this.\nStays too.", cursor: 0)
+        field.dropsMoves = true
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        XCTAssertEqual(scope.text, "Um, rewrite this.")
+        field.dropsMoves = false
+        field.insertText("X ")
+        let outcome = await TyprRewriteEditor(target: field).replace(scope, with: "Rewrite this.")
+        XCTAssertEqual(outcome, .changed)
+        XCTAssertEqual(field.text, "X Um, rewrite this.\nStays too.")
+    }
+
+    func testTextTypedAtTheParagraphsStartStopsAParagraphRewrite() async throws {
+        let text = "Stays.\nUm, rewrite this.\nStays too."
+        let field = TyprRewriteField(text, cursor: 7)
+        field.dropsMoves = true
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        XCTAssertEqual(scope.text, "Um, rewrite this.")
+        field.dropsMoves = false
+        field.insertText("X ")
+        let outcome = await TyprRewriteEditor(target: field).replace(scope, with: "Rewrite this.")
+        XCTAssertEqual(outcome, .changed)
+        XCTAssertEqual(field.text, "Stays.\nX Um, rewrite this.\nStays too.")
+    }
+
+    func testAMovedCursorOrSelectionIsNotATextChange() async throws {
+        let field = TyprRewriteField(long, cursor: 100, window: 30)
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        field.cursor = 200
+        let moved = await TyprRewriteEditor(target: field).replace(scope, with: "Other.")
+        XCTAssertEqual(moved, .cursorMoved)
+        XCTAssertEqual(field.text, long)
+
+        let selected = TyprRewriteField("Keep this. Rewrite this part. Keep that.")
+        selected.select("Rewrite this part.")
+        guard case .scope(let selection) = await read(selected) else { return XCTFail("refused") }
+        selected.select("Keep that.")
+        let elsewhere = await TyprRewriteEditor(target: selected).replace(selection, with: "Rewritten.")
+        XCTAssertEqual(elsewhere, .cursorMoved)
+        XCTAssertEqual(selected.text, "Keep this. Rewrite this part. Keep that.")
     }
 
     func testUndoAfterAnotherEditDoesNothing() async throws {
@@ -509,6 +685,36 @@ final class TyprRewriteControllerTests: XCTestCase {
             XCTAssertEqual(controller.notice?.detail, reason)
             XCTAssertNil(controller.undo)
         }
+    }
+
+    func testEachFailureSaysWhatHappened() async {
+        let text = "Some text, um, here."
+        let typed = TyprRewriteField(text, cursor: 5)
+        let controller = TyprRewriteController()
+        await controller.start(target: typed, rewrite: { _ in
+            typed.insertText("more ")
+            return .rewritten("Some text here.")
+        })?.value
+        XCTAssertEqual(typed.text, "Some more text, um, here.")
+        XCTAssertEqual(controller.notice?.detail, TyprRewrite.Message.changed, "typed while it waited")
+
+        let moved = TyprRewriteField(text, cursor: 5)
+        let movedController = TyprRewriteController()
+        await movedController.start(target: moved, rewrite: { _ in
+            moved.cursor = 12
+            return .rewritten("Some text here.")
+        })?.value
+        XCTAssertEqual(moved.text, text)
+        XCTAssertEqual(movedController.notice?.detail, TyprRewrite.Message.cursorMoved, "moved the cursor while it waited")
+
+        let lost = TyprRewriteField(text)
+        lost.dropsMove = 2
+        let lostController = TyprRewriteController()
+        var sent = false
+        await lostController.start(target: lost, rewrite: { _ in sent = true; return .rewritten("Some text here.") })?.value
+        XCTAssertFalse(sent)
+        XCTAssertEqual(lost.text, text)
+        XCTAssertEqual(lostController.notice?.detail, TyprRewrite.Message.cursorLost, "the host lost the cursor, the text didn't change")
     }
 
     func testCancelLeavesTheTextUntouched() async throws {

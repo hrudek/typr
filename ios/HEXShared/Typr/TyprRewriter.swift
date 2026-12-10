@@ -73,7 +73,7 @@ nonisolated struct TyprRewriter: Sendable {
                 return .failure(ProviderError(detail: error.localizedDescription))
             }
         }
-        guard !Task.isCancelled else { return .failed(TyprRewrite.Message.changed) }
+        guard !Task.isCancelled else { return .failed(TyprRewrite.Message.cancelled) }
         guard let answered = reply else { return .failed(TyprRewrite.Message.timedOut) }
         let output: String
         switch answered {
