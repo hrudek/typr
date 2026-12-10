@@ -136,30 +136,48 @@ nonisolated enum TyprRewrite {
     static let endProbeTimeout: Duration = .milliseconds(300)
     static let settlePoll: Duration = .milliseconds(8)
 
-    /// Whether the window the host shows before the cursor agrees with `text`, the text known
-    /// to end there: the shorter ends the other. An empty window agrees only with no text;
-    /// `whole`: `text` starts at the field's start, so a longer window doesn't agree.
-    static func agrees(before window: String, with text: some StringProtocol, whole: Bool) -> Bool {
-        guard !window.isEmpty else { return text.isEmpty }
-        return text.hasSuffix(window) || (!whole && window.hasSuffix(text))
+    /// What lies past an end of the text a window is checked against: unknown text, nothing
+    /// (the field's edge), or a line break or the field's edge (a paragraph's).
+    enum Edge {
+        case open
+        case field
+        case paragraph
     }
 
-    /// `agrees(before:with:whole:)` after the cursor: the shorter starts the other.
-    static func agrees(after window: String?, with text: some StringProtocol, whole: Bool) -> Bool {
+    /// Whether the window the host shows before the cursor agrees with `text`, the text known
+    /// to end there: the shorter ends the other, and a longer window shows what lies past
+    /// `edge`. An empty window agrees only with no text.
+    static func agrees(before window: String, with text: some StringProtocol, edge: Edge) -> Bool {
+        guard !window.isEmpty else { return text.isEmpty }
+        if text.hasSuffix(window) { return true }
+        switch edge {
+        case .open: return window.hasSuffix(text)
+        case .field: return false
+        case .paragraph: return window.hasSuffix("\n" + String(text))
+        }
+    }
+
+    /// `agrees(before:with:edge:)` after the cursor: the shorter starts the other.
+    static func agrees(after window: String?, with text: some StringProtocol, edge: Edge) -> Bool {
         guard let window, !window.isEmpty else { return text.isEmpty }
-        return text.hasPrefix(window) || (!whole && window.hasPrefix(text))
+        if text.hasPrefix(window) { return true }
+        switch edge {
+        case .open: return window.hasPrefix(text)
+        case .field: return false
+        case .paragraph: return window.hasPrefix(String(text) + "\n")
+        }
     }
 
     /// Whether the host's windows read as `text` around a cursor somewhere in it (a selection
-    /// counts as text after the cursor): a check that failed with these lost the cursor, not
-    /// the text. `whole`: `text` is the whole field, so windows may not run past it.
-    static func showsSomewhere(_ context: Context, in text: String, whole: Bool) -> Bool {
+    /// counts as text after the cursor), with `start` and `end` past its ends: a check that
+    /// failed with these lost the cursor, not the text.
+    static func showsSomewhere(_ context: Context, in text: String, start: Edge, end: Edge) -> Bool {
         let after = context.selected.map { $0 + (context.after ?? "") } ?? context.after
         guard !context.before.isEmpty || !(after ?? "").isEmpty else { return false }
         var position = text.startIndex
         while true {
-            if agrees(before: context.before, with: text[..<position], whole: whole),
-               agrees(after: after, with: text[position...], whole: whole) { return true }
+            if agrees(before: context.before, with: text[..<position], edge: start),
+               agrees(after: after, with: text[position...], edge: end) { return true }
             guard position < text.endIndex else { return false }
             position = text.index(after: position)
         }
@@ -213,13 +231,20 @@ struct TyprRewriteReader {
             return .scope(.init(kind: .selection, text: selected, context: start, cursorFromEnd: 0))
         }
         let back = await walk(from: start, forward: false, budget: TyprRewrite.maxCharacters)
-        if let lost = await returned(to: start, undoing: back.steps, forward: false, read: (before: back.text, after: "")) {
+        let endKnown = start.after?.isEmpty == true
+        if let lost = await returned(
+            to: start, undoing: back.steps, forward: false,
+            read: (before: back.text, after: ""), edges: (start: back.reachedEdge, end: endKnown)
+        ) {
             return .refused(lost)
         }
         var ahead = Walk()
         if back.failure == nil {
             ahead = await walk(from: start, forward: true, budget: TyprRewrite.maxCharacters - back.text.count)
-            if let lost = await returned(to: start, undoing: ahead.steps, forward: true, read: (before: back.text, after: ahead.text)) {
+            if let lost = await returned(
+                to: start, undoing: ahead.steps, forward: true,
+                read: (before: back.text, after: ahead.text), edges: (start: back.reachedEdge, end: ahead.reachedEdge)
+            ) {
                 return .refused(lost)
             }
         }
@@ -286,12 +311,14 @@ struct TyprRewriteReader {
     /// what it did at `start` through windows of any width; a step that never showed fails, as
     /// repeating text can match at a wrong spot. Nil when it's back; else the strip's reason:
     /// the cursor is lost while the host still shows the text read (`read`, or `start`'s
-    /// windows where longer) around it, and otherwise the text changed.
+    /// windows where longer, reaching the field's `edges` where the walks did) around it, and
+    /// otherwise the text changed.
     private func returned(
         to start: Context,
         undoing steps: [Int],
         forward: Bool,
-        read: (before: String, after: String)
+        read: (before: String, after: String),
+        edges: (start: Bool, end: Bool)
     ) async -> String? {
         var context = Context(target)
         var replayed = true
@@ -312,7 +339,9 @@ struct TyprRewriteReader {
         let startAfter = start.after ?? ""
         let before = read.before.utf16.count > start.before.utf16.count ? read.before : start.before
         let after = read.after.utf16.count > startAfter.utf16.count ? read.after : startAfter
-        let cursor = TyprRewrite.showsSomewhere(now, in: before + after, whole: false)
+        let cursor = TyprRewrite.showsSomewhere(
+            now, in: before + after, start: edges.start ? .field : .open, end: edges.end ? .field : .open
+        )
         TyprRewrite.logFailure(
             forward ? "readReturnAhead" : "readReturnBack", verdict: cursor ? "cursorLost" : "changed", kind: "read",
             length: before.utf16.count + after.utf16.count, cursorFromEnd: after.utf16.count, shown: now
@@ -325,8 +354,8 @@ struct TyprRewriteReader {
     private static func agrees(_ now: Context, _ start: Context) -> Bool {
         let after = start.after ?? ""
         return now.selected == start.selected
-            && TyprRewrite.agrees(before: now.before, with: start.before, whole: start.before.isEmpty)
-            && TyprRewrite.agrees(after: now.after, with: after, whole: after.isEmpty)
+            && TyprRewrite.agrees(before: now.before, with: start.before, edge: start.before.isEmpty ? .field : .open)
+            && TyprRewrite.agrees(after: now.after, with: after, edge: after.isEmpty ? .field : .open)
     }
 
     /// Whether a host that shows nothing after the cursor has nothing there: a step forward
@@ -473,9 +502,9 @@ struct TyprRewriteEditor {
         guard await settled({ Self.stillShows($0, scope) }, within: TyprRewrite.settleTimeout) else {
             let read = scope.context.before + (scope.kind == .selection ? scope.text : "") + (scope.context.after ?? "")
             let now = TyprRewrite.Context(target)
-            let whole = scope.kind == .field
-            let moved = TyprRewrite.showsSomewhere(now, in: scope.text, whole: whole)
-                || (!whole && TyprRewrite.showsSomewhere(now, in: read, whole: false))
+            let edge = Self.edge(scope)
+            let moved = (scope.kind != .selection && TyprRewrite.showsSomewhere(now, in: scope.text, start: edge, end: edge))
+                || (scope.kind != .field && TyprRewrite.showsSomewhere(now, in: read, start: .open, end: .open))
             return failed(moved ? .cursorMoved : .changed, at: "beforeReplace", scope)
         }
         let done = TyprRewriteUndo(original: scope.text, rewritten: rewritten, cursorFromEnd: scope.cursorFromEnd)
@@ -487,7 +516,8 @@ struct TyprRewriteEditor {
         var model = Model(text: scope.text, position: cursor)
         if await transform(&model, into: rewritten, endingAt: rewritten.utf16.count) { return .done(done) }
         if model.text == scope.text {
-            let lost = TyprRewrite.showsSomewhere(TyprRewrite.Context(target), in: scope.text, whole: scope.kind == .field)
+            let edge = Self.edge(scope)
+            let lost = TyprRewrite.showsSomewhere(TyprRewrite.Context(target), in: scope.text, start: edge, end: edge)
             return failed(lost ? .cursorLost : .changed, at: "firstStep", scope)
         }
         let restored = await transform(&model, into: scope.text, endingAt: cursor)
@@ -505,21 +535,30 @@ struct TyprRewriteEditor {
 
     /// Whether the host still shows the scope around the cursor as it was read, through
     /// windows as wide as it likes: the selection itself, or the scope's text either side of
-    /// the cursor. A whole field's windows may not run past its edges.
+    /// the cursor, with only what may lie past its edges beyond.
     private static func stillShows(_ context: TyprRewrite.Context, _ scope: TyprRewrite.Scope) -> Bool {
         if scope.kind == .selection {
             let before = scope.context.before
             let after = scope.context.after ?? ""
             return context.selected == scope.text
-                && TyprRewrite.agrees(before: context.before, with: before, whole: before.isEmpty)
-                && TyprRewrite.agrees(after: context.after, with: after, whole: after.isEmpty)
+                && TyprRewrite.agrees(before: context.before, with: before, edge: before.isEmpty ? .field : .open)
+                && TyprRewrite.agrees(after: context.after, with: after, edge: after.isEmpty ? .field : .open)
         }
         guard context.selected == nil else { return false }
         let text = scope.text as NSString
         let cursor = text.length - scope.cursorFromEnd
-        let whole = scope.kind == .field
-        return TyprRewrite.agrees(before: context.before, with: text.substring(to: cursor), whole: whole)
-            && TyprRewrite.agrees(after: context.after, with: text.substring(from: cursor), whole: whole)
+        let edge = edge(scope)
+        return TyprRewrite.agrees(before: context.before, with: text.substring(to: cursor), edge: edge)
+            && TyprRewrite.agrees(after: context.after, with: text.substring(from: cursor), edge: edge)
+    }
+
+    /// What lies past the scope's text: nothing for the field, a line break for a paragraph.
+    private static func edge(_ scope: TyprRewrite.Scope) -> TyprRewrite.Edge {
+        switch scope.kind {
+        case .field: .field
+        case .paragraph: .paragraph
+        case .selection: .open
+        }
     }
 
     /// Puts the original back and the cursor where it was; false when the rewritten text isn't

@@ -22,6 +22,8 @@ final class TyprRewriteField: KeyboardTextTarget {
     var slowMove: Int?
     var lag: Duration = .zero
     private var pending: (offset: Int, at: ContinuousClock.Instant)?
+    /// Runs after each move the host takes, with its number.
+    var afterMove: ((Int) -> Void)?
     /// Runs after each `insertText`, as a host's own edit or a stray key would.
     var afterInsert: (() -> Void)?
     var autocapitalizationType: UITextAutocapitalizationType? = .sentences
@@ -71,6 +73,7 @@ final class TyprRewriteField: KeyboardTextTarget {
             return
         }
         shift(offset)
+        afterMove?(moves)
     }
 
     private func shift(_ offset: Int) {
@@ -334,6 +337,40 @@ final class TyprRewriteTests: XCTestCase {
             XCTAssertEqual(outcome, .changed, "text added at the \(edit), the cursor where it was")
             XCTAssertEqual(field.text.count, text.count + 6)
         }
+    }
+
+    func testTextAddedWhileTheReaderReturnsIsATextChange() async {
+        let text = "Some text here."
+        let field = TyprRewriteField(text)
+        field.afterMove = { move in
+            if move == 2 { field.text += " More." }
+        }
+        let result = await read(field)
+        XCTAssertEqual(result, .refused(TyprRewrite.Message.changed), "the cursor is back at the end, with text after it")
+        XCTAssertEqual(field.cursor, text.utf16.count)
+    }
+
+    func testTextChangedAroundAnUnchangedSelectionIsATextChange() async throws {
+        let field = TyprRewriteField("Keep this. Rewrite this part. Keep that.")
+        field.select("Rewrite this part.")
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        field.text = "Keep THIS. Rewrite this part. Keep that."
+        let outcome = await TyprRewriteEditor(target: field).replace(scope, with: "Rewritten.")
+        XCTAssertEqual(outcome, .changed)
+        XCTAssertEqual(field.text, "Keep THIS. Rewrite this part. Keep that.")
+    }
+
+    func testTextTypedAtTheParagraphsStartStopsAParagraphRewrite() async throws {
+        let text = "Stays.\nUm, rewrite this.\nStays too."
+        let field = TyprRewriteField(text, cursor: 7)
+        field.dropsMoves = true
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        XCTAssertEqual(scope.text, "Um, rewrite this.")
+        field.dropsMoves = false
+        field.insertText("X ")
+        let outcome = await TyprRewriteEditor(target: field).replace(scope, with: "Rewrite this.")
+        XCTAssertEqual(outcome, .changed)
+        XCTAssertEqual(field.text, "Stays.\nX Um, rewrite this.\nStays too.")
     }
 
     func testAMovedCursorOrSelectionIsNotATextChange() async throws {
