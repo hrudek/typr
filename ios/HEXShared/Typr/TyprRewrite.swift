@@ -504,7 +504,10 @@ struct TyprRewriteEditor {
             let now = TyprRewrite.Context(target)
             let edge = Self.edge(scope)
             let moved = (scope.kind != .selection && TyprRewrite.showsSomewhere(now, in: scope.text, start: edge, end: edge))
-                || (scope.kind != .field && TyprRewrite.showsSomewhere(now, in: read, start: .open, end: .open))
+                || (scope.kind != .field && TyprRewrite.showsSomewhere(
+                    now, in: read,
+                    start: scope.context.before.isEmpty ? .field : .open,
+                    end: (scope.context.after ?? "").isEmpty ? .field : .open))
             return failed(moved ? .cursorMoved : .changed, at: "beforeReplace", scope)
         }
         let done = TyprRewriteUndo(original: scope.text, rewritten: rewritten, cursorFromEnd: scope.cursorFromEnd)

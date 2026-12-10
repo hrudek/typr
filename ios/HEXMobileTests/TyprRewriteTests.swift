@@ -360,6 +360,36 @@ final class TyprRewriteTests: XCTestCase {
         XCTAssertEqual(field.text, "Keep THIS. Rewrite this part. Keep that.")
     }
 
+    func testTextAddedAtAFieldsEdgeAroundASelectionIsATextChange() async throws {
+        let first = TyprRewriteField("Rewrite this part. Keep that.")
+        first.select("Rewrite this part.")
+        guard case .scope(let atStart) = await read(first) else { return XCTFail("refused") }
+        first.text = "X Rewrite this part. Keep that."
+        let prepended = await TyprRewriteEditor(target: first).replace(atStart, with: "Rewritten.")
+        XCTAssertEqual(prepended, .changed)
+        XCTAssertEqual(first.text, "X Rewrite this part. Keep that.")
+
+        let second = TyprRewriteField("Keep this. Rewrite this part.")
+        second.select("Rewrite this part.")
+        guard case .scope(let atEnd) = await read(second) else { return XCTFail("refused") }
+        second.text = "Keep this. Rewrite this part. More."
+        let appended = await TyprRewriteEditor(target: second).replace(atEnd, with: "Rewritten.")
+        XCTAssertEqual(appended, .changed)
+        XCTAssertEqual(second.text, "Keep this. Rewrite this part. More.")
+    }
+
+    func testTextTypedAtTheFieldsStartStopsAParagraphRewrite() async throws {
+        let field = TyprRewriteField("Um, rewrite this.\nStays too.", cursor: 0)
+        field.dropsMoves = true
+        guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+        XCTAssertEqual(scope.text, "Um, rewrite this.")
+        field.dropsMoves = false
+        field.insertText("X ")
+        let outcome = await TyprRewriteEditor(target: field).replace(scope, with: "Rewrite this.")
+        XCTAssertEqual(outcome, .changed)
+        XCTAssertEqual(field.text, "X Um, rewrite this.\nStays too.")
+    }
+
     func testTextTypedAtTheParagraphsStartStopsAParagraphRewrite() async throws {
         let text = "Stays.\nUm, rewrite this.\nStays too."
         let field = TyprRewriteField(text, cursor: 7)
