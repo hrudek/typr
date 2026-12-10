@@ -45,7 +45,8 @@ final class HexKeyControl: UIControl {
     /// Typr: a joined key slid left moves the cursor as the space bar does (`TyprJoinedCursor`).
     var onTyprCursor: ((TyprJoinedCursor.Phase, CGVector) -> Void)?
     var typrCursor = TyprJoinedCursor()
-    /// Typr: whether the swipe can switch now (Full Access); otherwise upstream's gesture gets the move.
+    /// Typr: whether the swipes work now (Full Access); otherwise upstream's gesture gets the move,
+    /// except a joined key's left slide, which moves the cursor either way.
     var typrSwipeEnabled: () -> Bool = { false }
     /// Typr: shares a keycap with space (`TyprJoinedSpaceKey`), which the key plane draws; a tap types a space.
     var typrJoinsSpace = false {
@@ -139,7 +140,7 @@ final class HexKeyControl: UIControl {
         let point = touch.location(in: self)
         if typrCursorMoved(to: point) { return true }
         typrVoiceLockMoved(to: point)
-        let typr: TyprKeySwipe.Decision = typrSwipeEnabled() ? typrSwipe.decide(at: point, state: gesture.state, joinsSpace: typrJoinsSpace) : .upstream
+        let typr = typrSwipe.decide(at: point, state: gesture.state, joinsSpace: typrJoinsSpace, enabled: typrSwipeEnabled())
         switch typr {
         case .claim, .ignore, .cursor:
             stopTimer()

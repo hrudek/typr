@@ -663,7 +663,7 @@ final class TyprRewriteControllerTests: XCTestCase {
             _ = key.continueTracking(TyprTouch(CGPoint(x: 30 + dx / 2, y: 22)), with: nil)
             _ = key.continueTracking(end, with: nil)
             key.endTracking(end, with: nil)
-            XCTAssertEqual(cursor, left ? [.began, .moved, .ended] : [], "\(dx)")
+            XCTAssertEqual(cursor, left ? [.began, .ended] : [], "\(dx)")
             XCTAssertEqual(menus, left ? 0 : 1, "\(dx)")
             XCTAssertEqual(spaces, 0, "\(dx): no space typed")
         }
@@ -675,14 +675,17 @@ final class TyprRewriteControllerTests: XCTestCase {
         settings.joinedSpaceKey = true
         defer { settings.joinedSpaceKey = wasJoined }
         let field = TyprRewriteField("So, um, text.")
+        TyprJoinedBottomRow.enabledOverride = nil
         let view = FullKeyboardView(model: KeyboardViewModel(), target: field)
         view.frame = CGRect(x: 0, y: 0, width: 402, height: 262)
+        view.prepareForField()
         view.layoutIfNeeded()
+        XCTAssertNotNil(TyprJoinedSpaceKey(layout: view.engine.layout, enabled: true))
         let key = view.hexKey
         XCTAssertTrue(key.typrJoinsSpace)
         let point = CGPoint(x: key.bounds.midX, y: key.bounds.midY)
         _ = key.beginTracking(TyprTouch(point), with: nil)
-        _ = key.continueTracking(TyprTouch(CGPoint(x: point.x - 15, y: point.y)), with: nil)
+        _ = key.continueTracking(TyprTouch(CGPoint(x: point.x - 20, y: point.y)), with: nil)
         _ = key.continueTracking(TyprTouch(CGPoint(x: point.x - 60, y: point.y)), with: nil)
         key.endTracking(TyprTouch(CGPoint(x: point.x - 60, y: point.y)), with: nil)
         XCTAssertEqual(view.typrRewrite.phase, .idle)

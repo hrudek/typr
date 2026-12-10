@@ -250,7 +250,7 @@ final class TyprJoinedBottomRowTests: XCTestCase {
 
             // A slide left moves the cursor, as a held space bar does.
             _ = key.beginTracking(at(0, 0), with: nil)
-            _ = key.continueTracking(at(-15, 0), with: nil)
+            _ = key.continueTracking(at(-20, 0), with: nil)
             XCTAssertTrue(full.engine.isTrackpadActive, "\(field): slide left is the trackpad")
             _ = key.continueTracking(at(-60, 0), with: nil)
             key.endTracking(at(-60, 0), with: nil)

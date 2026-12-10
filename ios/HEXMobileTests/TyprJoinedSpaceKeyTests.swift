@@ -334,10 +334,12 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
     }
 
     func testLeftMovesTheCursorEvenSlantedAndNeverRewrites() {
-        for (dx, dy) in [(-30, 0), (-30, 10), (-30, -15), (-(HexKeyGesture.slop + 1), 0)] as [(CGFloat, CGFloat)] {
+        for (dx, dy) in [(-30, 0), (-30, 10), (-30, -15), (-TyprKeySwipe.minDistance, 0)] as [(CGFloat, CGFloat)] {
             XCTAssertEqual(joinedSwipe(dx, dy), .cursor, "\(dx), \(dy)")
             XCTAssertEqual(swipeJoinedKey(dx, dy), ["keyDown", "abandon", "cursor began", "cursor ended"], "\(dx), \(dy)")
         }
+        XCTAssertEqual(joinedSwipe(-(HexKeyGesture.slop + 2), 0), .wait, "past the slop, short of 16 pt: no menu yet")
+        XCTAssertEqual(swipeJoinedKey(-(HexKeyGesture.slop + 2), 0), ["keyDown", "space"], "a tap's drift still types a space")
         XCTAssertEqual(joinedSwipe(-HexKeyGesture.slop + 1, 0), .upstream, "within the slop: still a tap")
         var swipe = TyprKeySwipe()
         swipe.begin(at: .zero)
@@ -347,12 +349,12 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
     func testALeftSlideKeepsTheCursorUntilTheLift() {
         let key = JoinedKey()
         key.down()
-        key.move(-15, 0)
+        key.move(-20, 0)
         key.move(-40, 8)
         key.move(25, -20)
         XCTAssertEqual(key.events, ["keyDown", "abandon", "cursor began", "cursor moved", "cursor moved"],
                        "once it moves the cursor, no menu, lock or keyboard switch")
-        XCTAssertEqual(key.control.typrCursor.offset, CGVector(dx: 40, dy: -20), "from where the slide took over")
+        XCTAssertEqual(key.control.typrCursor.offset, CGVector(dx: 45, dy: -20), "from where the slide took over")
         key.up()
         XCTAssertEqual(key.events.last, "cursor ended", "the lift types no space")
         XCTAssertFalse(key.control.typrCursor.isActive)
@@ -362,6 +364,27 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         cancelled.move(-30, 0)
         cancelled.cancel()
         XCTAssertEqual(cancelled.events, ["keyDown", "abandon", "cursor began", "cursor cancelled"])
+    }
+
+    func testWithoutFullAccessOnlyTheLeftSlideIsOurs() {
+        var swipe = TyprKeySwipe()
+        swipe.begin(at: .zero)
+        func decide(_ dx: CGFloat, _ dy: CGFloat) -> TyprKeySwipe.Decision {
+            swipe.decide(at: CGPoint(x: dx, y: dy), state: .pressing, joinsSpace: true, enabled: false)
+        }
+        XCTAssertEqual(decide(-30, 0), .cursor, "the trackpad needs no Full Access")
+        XCTAssertEqual(decide(-(HexKeyGesture.slop + 2), 0), .wait)
+        for (dx, dy) in [(30, 0), (0, -60), (0, 30), (30, 30)] as [(CGFloat, CGFloat)] {
+            XCTAssertEqual(decide(dx, dy), .upstream, "\(dx), \(dy): the menu, which says Full Access is needed")
+        }
+        XCTAssertEqual(swipe.decide(at: CGPoint(x: 0, y: 30), state: .pressing, enabled: false), .upstream, "apart from space, nothing")
+
+        let key = JoinedKey()
+        key.control.typrSwipeEnabled = { false }
+        key.down()
+        key.move(-30, 0)
+        key.up()
+        XCTAssertEqual(key.events, ["keyDown", "abandon", "cursor began", "cursor ended"])
     }
 
     func testSlantedDownSwitchesToTheMinimalKeyboard() {
