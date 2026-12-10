@@ -84,9 +84,6 @@ private struct KeyboardChromePalette {
             : Color(red: 0x4E / 255.0, green: 0x54 / 255.0, blue: 0x61 / 255.0)
     }
 
-    /// Typr: a key's label, muted as the full keyboard's on the mechanical keycaps.
-    func keyInk(or upstream: Color) -> Color { TyprKeycaps.keyInk(isDark: isDark).map(Color.init) ?? upstream }
-
     var chipIdleFill: Color {
         isDark ? Color.white.opacity(0.07) : Color.black.opacity(0.055)
     }
@@ -132,6 +129,12 @@ private struct KeyboardChromePalette {
         isDark ? Color.white.opacity(0.39) : Color(red: 0xBF / 255.0, green: 0xC0 / 255.0, blue: 0xC5 / 255.0)
     }
     var returnDisabledInk: Color { textBase.opacity(0.1) }
+}
+
+/// Typr: key labels in the full keyboard's muted inks on the mechanical keycaps.
+private extension KeyboardChromePalette {
+    var keyInk: Color { TyprKeycaps.keyInk(isDark: isDark).map(Color.init) ?? textBase }
+    var spaceInk: Color { TyprKeycaps.spaceInk(isDark: isDark).map(Color.init) ?? textMuted }
 }
 
 private struct KeyboardKeyButtonStyle: ButtonStyle {
@@ -222,7 +225,7 @@ private struct RepeatDeleteKey: View {
     var body: some View {
         Image(systemName: "delete.left")
             .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(palette.keyInk(or: palette.textBase))
+            .foregroundStyle(palette.keyInk)
             .opacity(glyphOpacity)
             .frame(width: 44, height: 42)
             .typrMechanicalKeycap(isDark: palette.isDark, pressed: isPressing)
@@ -280,7 +283,7 @@ private struct TrackpadSpaceKey: View {
     var body: some View {
         Text("space")
             .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(palette.keyInk(or: palette.textMuted))
+            .foregroundStyle(palette.spaceInk)
             .lineLimit(1)
             .opacity(isTrackpad ? 0 : 1)
             .frame(minWidth: minWidth, maxWidth: .infinity)
@@ -1414,7 +1417,7 @@ struct KeyboardSurfaceView: View {
                 } label: {
                     Image(systemName: "face.smiling")
                         .font(.system(size: 17, weight: .regular))
-                        .foregroundStyle(p.keyInk(or: p.textBase))
+                        .foregroundStyle(p.keyInk)
                         .opacity(glyphOpacity)
                         .frame(width: 38, height: 42)
                         .contentShape(RoundedRectangle(cornerRadius: HexTheme.controlRadius, style: .continuous))
@@ -1424,7 +1427,7 @@ struct KeyboardSurfaceView: View {
             }
 
             if TyprKeyboardModeToggle.shared.forcesMinimal {
-                TyprFullKeyboardKey(style: KeyboardKeyButtonStyle(palette: p), ink: p.keyInk(or: p.textBase), glyphOpacity: glyphOpacity) { model.onKeyFeedback?() }
+                TyprFullKeyboardKey(style: KeyboardKeyButtonStyle(palette: p), ink: p.keyInk, glyphOpacity: glyphOpacity) { model.onKeyFeedback?() }
             }
 
             TrackpadSpaceKey(
@@ -1470,6 +1473,6 @@ struct KeyboardSurfaceView: View {
 
     private func returnInk(_ p: KeyboardChromePalette) -> Color {
         if !model.returnKeyEnabled { return p.returnDisabledInk }
-        return model.returnKey.isAction ? Color(TyprReturnKeyAccent.glyph(isDark: p.isDark)) : p.keyInk(or: p.textBase)
+        return model.returnKey.isAction ? Color(TyprReturnKeyAccent.glyph(isDark: p.isDark)) : p.keyInk
     }
 }
