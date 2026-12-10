@@ -1,8 +1,8 @@
 import Foundation
 
-/// Typr: the joined key's swipe-left rewrite, through the cloud cleanup's provider, key and
+/// Typr: Rewrite with AI from the Hex key's menu, through the cloud cleanup's provider, key and
 /// request (`TyprCloudCleaner.cleanupRequest`) with a stronger prompt and a person waiting on
-/// it instead of a dictation: `timeout`, not the cleanup's 4 s budget. A manual swipe is the
+/// it instead of a dictation: `timeout`, not the cleanup's 4 s budget. Picking it is the
 /// consent, so it needs an API key but not the cleanup's switch. Any error, a timeout, no
 /// network or a reply `TyprRewriteGuard` rejects leaves the text as it was.
 nonisolated struct TyprRewriter: Sendable {

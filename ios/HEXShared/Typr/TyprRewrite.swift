@@ -1,6 +1,6 @@
 import UIKit
 
-/// Typr: the text a swipe left on the joined Typr key rewrites, read through the host's
+/// Typr: the text Rewrite with AI (the Hex key's menu) rewrites, read through the host's
 /// `KeyboardTextTarget`, and how it goes back in. A keyboard can't select all, so a field is
 /// read in the windows the host shows around the cursor: step back to its start, return,
 /// step forward to its end, return. Every step is checked against what the host showed
@@ -71,6 +71,8 @@ nonisolated enum TyprRewrite {
         static var undoing: String { String(localized: "Undoing rewrite…") }
         static var unchanged: String { String(localized: "It already reads well; nothing changed") }
         static var rewriteAction: String { String(localized: "Rewrite text") }
+        /// The Hex key menu's row.
+        static var menuRow: String { String(localized: "Rewrite with AI") }
     }
 
     /// What gets rewritten.

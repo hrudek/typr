@@ -1,12 +1,13 @@
 import UIKit
 
-/// Typr: one swipe-left rewrite at a time, from reading the text to Undo rewrite. While it
-/// reads or waits for the provider the strip says what it rewrites and offers Cancel; while it
-/// moves the cursor and edits (reading, replacing, undoing) the keys wait (`holdsKeys`), since a
-/// key typed in between would land where the next step doesn't expect it. A failure leaves the
-/// text as it was and says why for `messageDuration`; when the original can't be put back in
-/// the field, the strip keeps it with Copy original until that or ✕ is tapped. A rewrite of the cursor's paragraph only (the field
-/// couldn't be read whole) says so with Undo before the strip's Undo rewrite takes over.
+/// Typr: one rewrite at a time (Rewrite with AI in the Hex key's menu), from reading the text
+/// to Undo rewrite. While it reads or waits for the provider the strip says what it rewrites
+/// and offers Cancel; while it moves the cursor and edits (reading, replacing, undoing) the
+/// keys wait (`holdsKeys`), since a key typed in between would land where the next step doesn't
+/// expect it. A failure leaves the text as it was and says why for `messageDuration`; when the
+/// original can't be put back in the field, the strip keeps it with Copy original until that
+/// or ✕ is tapped. A rewrite of the cursor's paragraph only (the field couldn't be read whole)
+/// says so with Undo before the strip's Undo rewrite takes over.
 @MainActor
 final class TyprRewriteController {
     typealias Rewrite = @MainActor (String) async -> TyprRewriter.Outcome
@@ -221,9 +222,8 @@ final class TyprRewriteController {
 
 @MainActor
 extension FullKeyboardView {
-    /// Hooks the rewrite to the Hex key's swipe left and VoiceOver actions, once at setup.
+    /// Hooks the rewrite to the strip and the Hex key's VoiceOver actions, once at setup.
     func typrInstallRewrite() {
-        hexKey.onTyprSwipeLeft = { [weak self] in self?.typrStartRewrite() }
         typrRewrite.onChange = { [weak self] in self?.typrRewriteChanged() }
         typrRewrite.onEdit = { [weak self] in
             guard let self else { return }
@@ -233,14 +233,24 @@ extension FullKeyboardView {
         }
         hexKey.accessibilityCustomActions = (hexKey.accessibilityCustomActions ?? []) + [
             UIAccessibilityCustomAction(name: TyprRewrite.Message.rewriteAction) { [weak self] _ in
-                guard let self, self.hexKey.typrJoinsSpace, self.model.hasFullAccess else { return false }
+                guard let self, self.model.hasFullAccess else { return false }
                 self.typrStartRewrite()
                 return true
             },
         ]
     }
 
-    /// A swipe left on the joined Typr key.
+    /// The menu's Rewrite with AI: nil (no row) without Full Access, which the provider's
+    /// network call needs. Picking it closes the menu and rewrites.
+    func typrMenuRewrite() -> (() -> Void)? {
+        guard model.hasFullAccess else { return nil }
+        return { [weak self] in
+            self?.dismissStyleMenu()
+            self?.typrStartRewrite()
+        }
+    }
+
+    /// Rewrite with AI in the menu, or the Hex key's VoiceOver action.
     func typrStartRewrite() {
         guard typrRewrite.phase == .idle else { return }
         engine.commitHangulComposition()

@@ -333,15 +333,58 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         }
     }
 
-    func testLeftRewritesEvenSlantedAndOpensNoMenu() {
+    func testLeftMovesTheCursorEvenSlantedAndNeverRewrites() {
         for (dx, dy) in [(-30, 0), (-30, 10), (-30, -15), (-TyprKeySwipe.minDistance, 0)] as [(CGFloat, CGFloat)] {
-            XCTAssertEqual(joinedSwipe(dx, dy), .rewrite, "\(dx), \(dy)")
+            XCTAssertEqual(joinedSwipe(dx, dy), .cursor, "\(dx), \(dy)")
+            XCTAssertEqual(swipeJoinedKey(dx, dy), ["keyDown", "abandon", "cursor began", "cursor ended"], "\(dx), \(dy)")
         }
         XCTAssertEqual(joinedSwipe(-(HexKeyGesture.slop + 2), 0), .wait, "past the slop, short of 16 pt: no menu yet")
+        XCTAssertEqual(swipeJoinedKey(-(HexKeyGesture.slop + 2), 0), ["keyDown", "space"], "a tap's drift still types a space")
         XCTAssertEqual(joinedSwipe(-HexKeyGesture.slop + 1, 0), .upstream, "within the slop: still a tap")
         var swipe = TyprKeySwipe()
         swipe.begin(at: .zero)
         XCTAssertEqual(swipe.decide(at: CGPoint(x: -30, y: 0), state: .pressing), .upstream, "apart from space, left opens the menu")
+    }
+
+    func testALeftSlideKeepsTheCursorUntilTheLift() {
+        let key = JoinedKey()
+        key.down()
+        key.move(-20, 0)
+        key.move(-40, 8)
+        key.move(25, -20)
+        XCTAssertEqual(key.events, ["keyDown", "abandon", "cursor began", "cursor moved", "cursor moved"],
+                       "once it moves the cursor, no menu, lock or keyboard switch")
+        XCTAssertEqual(key.control.typrCursor.offset, CGVector(dx: 45, dy: -20), "from where the slide took over")
+        key.up()
+        XCTAssertEqual(key.events.last, "cursor ended", "the lift types no space")
+        XCTAssertFalse(key.control.typrCursor.isActive)
+
+        let cancelled = JoinedKey()
+        cancelled.down()
+        cancelled.move(-30, 0)
+        cancelled.cancel()
+        XCTAssertEqual(cancelled.events, ["keyDown", "abandon", "cursor began", "cursor cancelled"])
+    }
+
+    func testWithoutFullAccessOnlyTheLeftSlideIsOurs() {
+        var swipe = TyprKeySwipe()
+        swipe.begin(at: .zero)
+        func decide(_ dx: CGFloat, _ dy: CGFloat) -> TyprKeySwipe.Decision {
+            swipe.decide(at: CGPoint(x: dx, y: dy), state: .pressing, joinsSpace: true, enabled: false)
+        }
+        XCTAssertEqual(decide(-30, 0), .cursor, "the trackpad needs no Full Access")
+        XCTAssertEqual(decide(-(HexKeyGesture.slop + 2), 0), .wait)
+        for (dx, dy) in [(30, 0), (0, -60), (0, 30), (30, 30)] as [(CGFloat, CGFloat)] {
+            XCTAssertEqual(decide(dx, dy), .upstream, "\(dx), \(dy): the menu, which says Full Access is needed")
+        }
+        XCTAssertEqual(swipe.decide(at: CGPoint(x: 0, y: 30), state: .pressing, enabled: false), .upstream, "apart from space, nothing")
+
+        let key = JoinedKey()
+        key.control.typrSwipeEnabled = { false }
+        key.down()
+        key.move(-30, 0)
+        key.up()
+        XCTAssertEqual(key.events, ["keyDown", "abandon", "cursor began", "cursor ended"])
     }
 
     func testSlantedDownSwitchesToTheMinimalKeyboard() {
@@ -371,7 +414,7 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
             control.onMenuOpen = { [unowned self] _ in events.append("menu") }
             control.onMenuRelease = { [unowned self] _ in events.append("menuRelease") }
             control.onTyprSwipeDown = { [unowned self] in events.append("swipeDown") }
-            control.onTyprSwipeLeft = { [unowned self] in events.append("swipeLeft") }
+            control.onTyprCursor = { [unowned self] phase, _ in events.append("cursor \(phase)") }
             control.onTyprKeyDown = { [unowned self] in events.append("keyDown") }
             control.onTyprSpaceTap = { [unowned self] in events.append("space") }
             control.onTyprLock = { [unowned self] in events.append("lock") }
@@ -551,7 +594,7 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
         XCTAssertEqual(TyprKeySwipe.minDistance, 16)
         let edge = (45 + TyprKeySwipe.diagonalDeadZoneDegrees) * .pi / 180
         XCTAssertEqual(joinedSwipe(30 * sin(edge + 0.01), -30 * cos(edge + 0.01)), .upstream, "just past the dead zone: right")
-        XCTAssertEqual(joinedSwipe(-30 * sin(edge + 0.01), -30 * cos(edge + 0.01)), .rewrite, "just past the dead zone: left")
+        XCTAssertEqual(joinedSwipe(-30 * sin(edge + 0.01), -30 * cos(edge + 0.01)), .cursor, "just past the dead zone: left")
         XCTAssertEqual(joinedSwipe(30 * sin(edge - 0.01), -30 * cos(edge - 0.01)), .ignore, "just inside it")
     }
 

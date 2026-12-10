@@ -624,10 +624,10 @@ final class TyprRewriteControllerTests: XCTestCase {
         XCTAssertNil(copied)
     }
 
-    func testSwipeLeftIsWiredAndTheStripSaysUndoRewrite() async throws {
+    func testTheStripSaysUndoRewrite() async throws {
         let field = TyprRewriteField("So, um, text.")
         let view = FullKeyboardView(model: KeyboardViewModel(), target: field)
-        XCTAssertNotNil(view.hexKey.onTyprSwipeLeft, "the key's swipe left starts the rewrite")
+        XCTAssertNotNil(view.hexKey.onTyprCursor, "the key's slide left moves the cursor")
         XCTAssertNotNil(view.hexKey.onTyprSwipeDown, "and swipe down still switches keyboards")
         await view.typrRewrite.start(target: field, rewrite: { _ in .rewritten("Text.") })?.value
         XCTAssertEqual(field.text, "Text.")
@@ -649,13 +649,13 @@ final class TyprRewriteControllerTests: XCTestCase {
         XCTAssertTrue(view.hexKey.isUserInteractionEnabled)
     }
 
-    func testALeftPressThroughTheKeyRewritesAndARightOneOpensTheMenu() {
-        for (dx, rewrites) in [(CGFloat(-30), true), (CGFloat(30), false)] {
+    func testALeftPressThroughTheKeyMovesTheCursorAndARightOneOpensTheMenu() {
+        for (dx, left) in [(CGFloat(-30), true), (CGFloat(30), false)] {
             let key = HexKeyControl(frame: CGRect(x: 0, y: 0, width: 60, height: 44))
             key.typrJoinsSpace = true
             key.typrSwipeEnabled = { true }
-            var left = 0, menus = 0, spaces = 0
-            key.onTyprSwipeLeft = { left += 1 }
+            var cursor: [TyprJoinedCursor.Phase] = [], menus = 0, spaces = 0
+            key.onTyprCursor = { phase, _ in cursor.append(phase) }
             key.onMenuOpen = { _ in menus += 1 }
             key.onTyprSpaceTap = { spaces += 1 }
             let end = TyprTouch(CGPoint(x: 30 + dx, y: 22))
@@ -663,19 +663,69 @@ final class TyprRewriteControllerTests: XCTestCase {
             _ = key.continueTracking(TyprTouch(CGPoint(x: 30 + dx / 2, y: 22)), with: nil)
             _ = key.continueTracking(end, with: nil)
             key.endTracking(end, with: nil)
-            XCTAssertEqual(left, rewrites ? 1 : 0, "\(dx)")
-            XCTAssertEqual(menus, rewrites ? 0 : 1, "\(dx)")
+            XCTAssertEqual(cursor, left ? [.began, .ended] : [], "\(dx)")
+            XCTAssertEqual(menus, left ? 0 : 1, "\(dx)")
             XCTAssertEqual(spaces, 0, "\(dx): no space typed")
         }
     }
 
-    func testSwipeWithoutAKeySaysWhere() throws {
-        try XCTSkipIf(TyprRewriter.credentials() != nil, "a key is stored on this simulator")
-        let field = TyprRewriteField("Text.")
+    func testALeftSlideOnTheJoinedKeyNeverRewrites() {
+        let settings = TyprSettings.shared
+        let wasJoined = settings.joinedSpaceKey
+        settings.joinedSpaceKey = true
+        defer { settings.joinedSpaceKey = wasJoined }
+        let field = TyprRewriteField("So, um, text.")
+        TyprJoinedBottomRow.enabledOverride = nil
         let view = FullKeyboardView(model: KeyboardViewModel(), target: field)
-        view.hexKey.onTyprSwipeLeft?()
-        XCTAssertEqual(view.typrRewrite.notice?.detail, TyprRewrite.Message.noKey)
+        view.frame = CGRect(x: 0, y: 0, width: 402, height: 262)
+        view.prepareForField()
+        view.layoutIfNeeded()
+        XCTAssertNotNil(TyprJoinedSpaceKey(layout: view.engine.layout, enabled: true))
+        let key = view.hexKey
+        XCTAssertTrue(key.typrJoinsSpace)
+        let point = CGPoint(x: key.bounds.midX, y: key.bounds.midY)
+        _ = key.beginTracking(TyprTouch(point), with: nil)
+        _ = key.continueTracking(TyprTouch(CGPoint(x: point.x - 20, y: point.y)), with: nil)
+        _ = key.continueTracking(TyprTouch(CGPoint(x: point.x - 60, y: point.y)), with: nil)
+        key.endTracking(TyprTouch(CGPoint(x: point.x - 60, y: point.y)), with: nil)
+        XCTAssertEqual(view.typrRewrite.phase, .idle)
+        XCTAssertNil(view.typrRewrite.notice, "no rewrite, no notice")
+        XCTAssertEqual(field.text, "So, um, text.")
+        XCTAssertLessThan(field.cursor, "So, um, text.".utf16.count, "the cursor moved back")
+    }
+
+    func testTheMenuRowRewritesAndClosesTheMenu() throws {
+        try XCTSkipIf(TyprRewriter.credentials() != nil, "a key is stored on this simulator")
+        let model = KeyboardViewModel()
+        let field = TyprRewriteField("Text.")
+        let view = FullKeyboardView(model: model, target: field)
+        model.hasFullAccess = false
+        XCTAssertNil(view.typrMenuRewrite(), "no row without Full Access")
+        model.hasFullAccess = true
+        view.frame = CGRect(x: 0, y: 0, width: 402, height: 262)
+        view.layoutIfNeeded()
+        view.debugShowStyleMenu()
+        let menu = try XCTUnwrap(view.subviews.compactMap { $0 as? HexStyleMenuView }.first)
+        let rewrite = try XCTUnwrap(menu.onTyprRewrite, "the menu offers Rewrite with AI")
+        rewrite()
+        XCTAssertFalse(view.subviews.contains { $0 is HexStyleMenuView }, "picking it closes the menu")
+        XCTAssertEqual(view.typrRewrite.notice?.detail, TyprRewrite.Message.noKey, "and starts the rewrite, which asks for a key")
         XCTAssertEqual(field.text, "Text.")
+    }
+
+    func testTheMenuRowIsPickedByHoldAndSlide() throws {
+        let menu = HexStyleMenuView(frame: CGRect(x: 0, y: 0, width: 402, height: 262))
+        menu.anchor = CGRect(x: 300, y: 200, width: 60, height: 44)
+        var picked = 0
+        menu.onTyprRewrite = { picked += 1 }
+        menu.layoutIfNeeded()
+        func find(in view: UIView) -> UIView? {
+            if view is UIControl, view.accessibilityLabel == TyprRewrite.Message.menuRow { return view }
+            return view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+        let row = try XCTUnwrap(find(in: menu))
+        menu.finishDrag(at: row.convert(CGPoint(x: row.bounds.midX, y: row.bounds.midY), to: menu))
+        XCTAssertEqual(picked, 1)
     }
 
     private func waitUntil(_ condition: () -> Bool, timeout: TimeInterval = 2) async throws {

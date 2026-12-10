@@ -248,14 +248,17 @@ final class TyprJoinedBottomRowTests: XCTestCase {
             XCTAssertEqual(target.text, "example ", "\(field): tap")
             XCTAssertEqual(starts, 0, "\(field): a tap never opens the microphone")
 
-            // The rewrite starts and, as it does in every address field, refuses it.
+            // A slide left moves the cursor, as a held space bar does.
             _ = key.beginTracking(at(0, 0), with: nil)
-            _ = key.continueTracking(at(-15, 0), with: nil)
-            _ = key.continueTracking(at(-30, 0), with: nil)
-            key.endTracking(at(-30, 0), with: nil)
-            XCTAssertEqual(full.typrRewrite.notice?.detail, TyprRewrite.Message.notProse, "\(field): swipe left reaches the rewrite")
-            XCTAssertEqual(target.text, "example ", "\(field): nothing typed or rewritten")
-            XCTAssertEqual(starts, 0, "\(field): swipe left never opens the microphone")
+            _ = key.continueTracking(at(-20, 0), with: nil)
+            XCTAssertTrue(full.engine.isTrackpadActive, "\(field): slide left is the trackpad")
+            _ = key.continueTracking(at(-60, 0), with: nil)
+            key.endTracking(at(-60, 0), with: nil)
+            XCTAssertFalse(full.engine.isTrackpadActive)
+            XCTAssertLessThan(target.cursorIndex, "example ".count, "\(field): slide left moves the cursor back")
+            XCTAssertNil(full.typrRewrite.notice, "\(field): slide left never rewrites")
+            XCTAssertEqual(target.text, "example ", "\(field): nothing typed")
+            XCTAssertEqual(starts, 0, "\(field): slide left never opens the microphone")
 
             func menuIsOpen() -> Bool { full.subviews.contains { $0 is HexStyleMenuView } }
             XCTAssertFalse(menuIsOpen())

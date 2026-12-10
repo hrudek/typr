@@ -287,6 +287,7 @@ final class FullKeyboardView: UIView {
         hexKey.typrSwipeEnabled = { [weak self] in self?.model.hasFullAccess == true }
         hexKey.onTyprSwipeDown = { TyprKeyboardModeToggle.shared.switchToMinimal() }
         typrInstallRewrite()
+        typrInstallJoinedCursor()
         hexKey.onTyprKeyDown = { [weak self] in self?.keyFeedback() }
         hexKey.onTyprSpaceTap = { [weak self] in
             guard let self else { return }
@@ -1321,6 +1322,7 @@ final class FullKeyboardView: UIView {
             self?.dismissStyleMenu()
         }
         menu.onDismiss = { [weak self] in self?.dismissStyleMenu() }
+        menu.onTyprRewrite = typrMenuRewrite()
         addSubview(menu)
         styleMenu = menu
         setNeedsLayout()

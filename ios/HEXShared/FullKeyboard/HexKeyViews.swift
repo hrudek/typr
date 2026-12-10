@@ -42,9 +42,11 @@ final class HexKeyControl: UIControl {
     private var typrSwipe = TyprKeySwipe()
     /// Typr: a swipe down (`TyprKeySwipe`) took the press; set only on the full keyboard's key.
     var onTyprSwipeDown: (() -> Void)?
-    /// Typr: a joined key swiped left rewrites the text (`TyprRewrite`).
-    var onTyprSwipeLeft: (() -> Void)?
-    /// Typr: whether the swipe can switch now (Full Access); otherwise upstream's gesture gets the move.
+    /// Typr: a joined key slid left moves the cursor as the space bar does (`TyprJoinedCursor`).
+    var onTyprCursor: ((TyprJoinedCursor.Phase, CGVector) -> Void)?
+    var typrCursor = TyprJoinedCursor()
+    /// Typr: whether the swipes work now (Full Access); otherwise upstream's gesture gets the move,
+    /// except a joined key's left slide, which moves the cursor either way.
     var typrSwipeEnabled: () -> Bool = { false }
     /// Typr: shares a keycap with space (`TyprJoinedSpaceKey`), which the key plane draws; a tap types a space.
     var typrJoinsSpace = false {
@@ -136,16 +138,17 @@ final class HexKeyControl: UIControl {
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         if typrAcceptPressing { return true }
         let point = touch.location(in: self)
+        if typrCursorMoved(to: point) { return true }
         typrVoiceLockMoved(to: point)
-        let typr: TyprKeySwipe.Decision = typrSwipeEnabled() ? typrSwipe.decide(at: point, state: gesture.state, joinsSpace: typrJoinsSpace) : .upstream
+        let typr = typrSwipe.decide(at: point, state: gesture.state, joinsSpace: typrJoinsSpace, enabled: typrSwipeEnabled())
         switch typr {
-        case .claim, .ignore, .rewrite:
+        case .claim, .ignore, .cursor:
             stopTimer()
             isHighlighted = false
             gesture.cancel()
             onPressAbandoned?()
             if typr == .claim { onTyprSwipeDown?() }
-            if typr == .rewrite { onTyprSwipeLeft?() }
+            if typr == .cursor { typrCursorBegan(at: point) }
             return true
         case .lock:
             stopTimer()
@@ -174,6 +177,7 @@ final class HexKeyControl: UIControl {
 
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
         if typrAcceptPressing { return typrAcceptEnded(touch) }
+        if typrCursorEnded(cancelled: false) { return }
         stopTimer()
         isHighlighted = false
         let output = gesture.touchUp()
@@ -197,6 +201,7 @@ final class HexKeyControl: UIControl {
 
     override func cancelTracking(with event: UIEvent?) {
         if typrAcceptPressing { return typrAcceptCancelled() }
+        if typrCursorEnded(cancelled: true) { return }
         stopTimer()
         typrVoiceLockEnded()
         isHighlighted = false
@@ -691,6 +696,8 @@ final class HexStyleMenuView: UIView {
     var onTranslationTarget: ((String) -> Void)?
     /// The last row, Open Hex: shown while set.
     var onOpenHex: (() -> Void)? { didSet { if (onOpenHex == nil) != (oldValue == nil) { rebuild() } } }
+    /// Typr: Rewrite with AI, above Open Hex, shown while set (`TyprRewriteController`).
+    var onTyprRewrite: (() -> Void)? { didSet { if (onTyprRewrite == nil) != (oldValue == nil) { rebuild() } } }
     var onDismiss: (() -> Void)?
     var onHoverChanged: (() -> Void)?
     /// The Hex key's keycap, in this view's coordinates; the panel opens above it.
@@ -812,6 +819,9 @@ final class HexStyleMenuView: UIView {
                         self?.show(page: .translation)
                     })
                 }
+            }
+            if let onTyprRewrite {
+                rows.append(makeRow(title: TyprRewrite.Message.menuRow, selected: false, showsTopDivider: true, action: onTyprRewrite))
             }
             if onOpenHex != nil {
                 rows.append(makeRow(title: String(localized: "Open Hex"), selected: false, showsTopDivider: true) { [weak self] in
