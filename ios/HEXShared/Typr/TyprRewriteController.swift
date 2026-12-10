@@ -159,6 +159,10 @@ final class TyprRewriteController {
         switch await TyprRewriteEditor(target: target).replace(scope, with: rewritten) {
         case .changed:
             showMessage(TyprRewrite.Message.changed)
+        case .cursorMoved:
+            showMessage(TyprRewrite.Message.cursorMoved)
+        case .cursorLost:
+            showMessage(TyprRewrite.Message.cursorLost)
         case .restored:
             onEdit?()
             showMessage(TyprRewrite.Message.restored)
