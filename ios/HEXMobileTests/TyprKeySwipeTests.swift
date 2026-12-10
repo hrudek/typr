@@ -43,6 +43,14 @@ final class TyprKeySwipeTests: XCTestCase {
         XCTAssertEqual(decide(0, 0), .upstream)
     }
 
+    func testJoinedLeftMovesTheCursorAndRightStillOpensTheMenu() {
+        var swipe = TyprKeySwipe()
+        swipe.begin(at: CGPoint(x: 20, y: 20))
+        XCTAssertEqual(swipe.decide(at: CGPoint(x: -10, y: 20), state: .pressing, joinsSpace: true), .cursor, "never a rewrite")
+        XCTAssertEqual(swipe.decide(at: CGPoint(x: 50, y: 20), state: .pressing, joinsSpace: true), .upstream)
+        XCTAssertEqual(swipe.decide(at: CGPoint(x: -10, y: 20), state: .fired, joinsSpace: true), .upstream, "after the hold it dictates")
+    }
+
     func testNothingIsClaimedOnceTheMenuOrHoldOwnsTheTouch() {
         XCTAssertEqual(decide(0, 40, state: .menu), .upstream, "dragging down onto menu rows still picks them")
         XCTAssertEqual(decide(0, 40, state: .fired), .upstream, "moves after a hold are ignored")

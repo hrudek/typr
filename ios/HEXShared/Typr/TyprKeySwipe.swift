@@ -11,10 +11,10 @@ import Foundation
 /// and every other move opens the menu. On a key joined to space there are four directions,
 /// each from the move's angle off vertical: up, within `upConeDegrees`, starts dictation
 /// locked hands free (`TyprVoiceLock`), a strict cone as it opens the microphone; down is the
-/// dominant axis short of the diagonal dead zone; past it, left rewrites the field with the
-/// cloud model (`TyprRewrite`) once it travels `minDistance`, and right opens the menu
-/// (upstream's slop, 10 pt, is its distance, as before). Between up's cone and the dead
-/// zone's edge, and within `diagonalDeadZoneDegrees` of 45°, the press ends doing nothing.
+/// dominant axis short of the diagonal dead zone; past it, left hands the press to the space
+/// bar's trackpad to move the cursor (`TyprJoinedCursor`) and right opens the menu (upstream's
+/// slop, 10 pt, is the distance of both, as before). Between up's cone and the dead zone's
+/// edge, and within `diagonalDeadZoneDegrees` of 45°, the press ends doing nothing.
 nonisolated struct TyprKeySwipe: Equatable, Sendable {
     /// Apart from space: how far from straight down (degrees, either side) a move still counts.
     static let downConeDegrees: CGFloat = 30
@@ -39,8 +39,8 @@ nonisolated struct TyprKeySwipe: Equatable, Sendable {
         case claim
         /// Dictate now, locked hands free; the press is over.
         case lock
-        /// Joined, swiped left: rewrite the text with the cloud model; the press is over.
-        case rewrite
+        /// Joined, slid left: the press moves the cursor from here until it lifts.
+        case cursor
         /// No direction (a dead zone): the press is over and lifting does nothing.
         case ignore
     }
@@ -61,10 +61,7 @@ nonisolated struct TyprKeySwipe: Equatable, Sendable {
             guard dy > 0, offVertical <= Self.downConeDegrees else { return .upstream }
             return dy >= Self.minDistance ? .claim : .wait
         }
-        if offVertical >= 45 + Self.diagonalDeadZoneDegrees {
-            guard dx < 0 else { return .upstream }
-            return -dx >= Self.minDistance ? .rewrite : .wait
-        }
+        if offVertical >= 45 + Self.diagonalDeadZoneDegrees { return dx < 0 ? .cursor : .upstream }
         if dy > 0, offVertical <= 45 - Self.diagonalDeadZoneDegrees { return dy >= Self.minDistance ? .claim : .wait }
         if dy < 0, offVertical <= Self.upConeDegrees { return -dy >= Self.minUpDistance ? .lock : .wait }
         return .ignore
