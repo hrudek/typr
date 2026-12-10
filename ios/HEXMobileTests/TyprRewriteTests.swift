@@ -365,6 +365,7 @@ final class TyprRewriteTests: XCTestCase {
         first.select("Rewrite this part.")
         guard case .scope(let atStart) = await read(first) else { return XCTFail("refused") }
         first.text = "X Rewrite this part. Keep that."
+        first.cursor += 2
         let prepended = await TyprRewriteEditor(target: first).replace(atStart, with: "Rewritten.")
         XCTAssertEqual(prepended, .changed)
         XCTAssertEqual(first.text, "X Rewrite this part. Keep that.")
