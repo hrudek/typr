@@ -356,8 +356,6 @@ final class KeyboardViewModel: ObservableObject {
     var onMoveCursor: ((Int) -> Void)?
     /// A trackpad step or a long press that opened Remove, for the selection haptic.
     var onSelectionStep: (() -> Void)?
-    /// A punctuation key on the dictation bar.
-    var onInsertText: ((String) -> Void)?
     /// The dictation bar's emoji key: the full keyboard's emoji panel opens in its place.
     var onEmojiTap: (() -> Void)?
     var onDelete: (() -> Void)?

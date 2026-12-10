@@ -62,9 +62,9 @@ private struct GlobeKeyRepresentable: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIButton, context: Context) {
         context.coordinator.controller = controller
-        uiView.configuration?.baseForegroundColor = isDark
+        uiView.configuration?.baseForegroundColor = TyprKeycaps.keyInk(isDark: isDark) ?? (isDark
             ? UIColor(white: 0.92, alpha: 1)
-            : UIColor(red: 0x14 / 255.0, green: 0x16 / 255.0, blue: 0x1B / 255.0, alpha: 1)
+            : UIColor(red: 0x14 / 255.0, green: 0x16 / 255.0, blue: 0x1B / 255.0, alpha: 1))
     }
 }
 
@@ -83,6 +83,9 @@ private struct KeyboardChromePalette {
             ? HexTheme.textMuted
             : Color(red: 0x4E / 255.0, green: 0x54 / 255.0, blue: 0x61 / 255.0)
     }
+
+    /// Typr: a key's label, muted as the full keyboard's on the mechanical keycaps.
+    func keyInk(or upstream: Color) -> Color { TyprKeycaps.keyInk(isDark: isDark).map(Color.init) ?? upstream }
 
     var chipIdleFill: Color {
         isDark ? Color.white.opacity(0.07) : Color.black.opacity(0.055)
@@ -219,7 +222,7 @@ private struct RepeatDeleteKey: View {
     var body: some View {
         Image(systemName: "delete.left")
             .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(palette.textBase)
+            .foregroundStyle(palette.keyInk(or: palette.textBase))
             .opacity(glyphOpacity)
             .frame(width: 44, height: 42)
             .typrMechanicalKeycap(isDark: palette.isDark, pressed: isPressing)
@@ -277,7 +280,7 @@ private struct TrackpadSpaceKey: View {
     var body: some View {
         Text("space")
             .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(palette.textMuted)
+            .foregroundStyle(palette.keyInk(or: palette.textMuted))
             .lineLimit(1)
             .opacity(isTrackpad ? 0 : 1)
             .frame(minWidth: minWidth, maxWidth: .infinity)
@@ -1383,10 +1386,6 @@ struct KeyboardSurfaceView: View {
 
     // MARK: - Bottom Utility Key Row (42 pt, shadow-grounded keycaps with zero strokes)
 
-    /// The bar's punctuation keys, the commonest first: as many as leave the space bar
-    /// `minSpaceWidth` (five on a 402 pt iPhone, three on the SE beside its globe).
-    private static let punctuation = [",", ".", "?", "!", "'", "\"", "@", "#"]
-    private static let punctuationKeyWidth: CGFloat = 30
     private static let minSpaceWidth: CGFloat = 60
     private static let keyHeight: CGFloat = 42
 
@@ -1394,19 +1393,6 @@ struct KeyboardSurfaceView: View {
     private var glyphOpacity: Double { isTrackpadActive ? 0 : 1 }
 
     private var utilityRow: some View {
-        ViewThatFits(in: .horizontal) {
-            utilityKeys(punctuation: 8)
-            utilityKeys(punctuation: 6)
-            utilityKeys(punctuation: 5)
-            utilityKeys(punctuation: 4)
-            utilityKeys(punctuation: 3)
-            utilityKeys(punctuation: 2)
-            utilityKeys(punctuation: 1)
-            utilityKeys(punctuation: 0)
-        }
-    }
-
-    private func utilityKeys(punctuation count: Int) -> some View {
         let p = palette
         return HStack(spacing: 5) {
             if model.needsGlobeKey {
@@ -1428,7 +1414,7 @@ struct KeyboardSurfaceView: View {
                 } label: {
                     Image(systemName: "face.smiling")
                         .font(.system(size: 17, weight: .regular))
-                        .foregroundStyle(p.textBase)
+                        .foregroundStyle(p.keyInk(or: p.textBase))
                         .opacity(glyphOpacity)
                         .frame(width: 38, height: 42)
                         .contentShape(RoundedRectangle(cornerRadius: HexTheme.controlRadius, style: .continuous))
@@ -1438,22 +1424,7 @@ struct KeyboardSurfaceView: View {
             }
 
             if TyprKeyboardModeToggle.shared.forcesMinimal {
-                TyprFullKeyboardKey(style: KeyboardKeyButtonStyle(palette: p), ink: p.textBase, glyphOpacity: glyphOpacity) { model.onKeyFeedback?() }
-            }
-
-            ForEach(Self.punctuation.prefix(count), id: \.self) { mark in
-                Button {
-                    model.onKeyFeedback?()
-                    model.onInsertText?(mark)
-                } label: {
-                    Text(mark)
-                        .font(.system(size: 19, weight: .regular))
-                        .foregroundStyle(p.textBase)
-                        .opacity(glyphOpacity)
-                        .frame(width: Self.punctuationKeyWidth, height: 42)
-                        .contentShape(RoundedRectangle(cornerRadius: HexTheme.controlRadius, style: .continuous))
-                }
-                .buttonStyle(KeyboardKeyButtonStyle(palette: p))
+                TyprFullKeyboardKey(style: KeyboardKeyButtonStyle(palette: p), ink: p.keyInk(or: p.textBase), glyphOpacity: glyphOpacity) { model.onKeyFeedback?() }
             }
 
             TrackpadSpaceKey(
@@ -1499,6 +1470,6 @@ struct KeyboardSurfaceView: View {
 
     private func returnInk(_ p: KeyboardChromePalette) -> Color {
         if !model.returnKeyEnabled { return p.returnDisabledInk }
-        return model.returnKey.isAction ? Color(TyprReturnKeyAccent.glyph(isDark: p.isDark)) : p.textBase
+        return model.returnKey.isAction ? Color(TyprReturnKeyAccent.glyph(isDark: p.isDark)) : p.keyInk(or: p.textBase)
     }
 }

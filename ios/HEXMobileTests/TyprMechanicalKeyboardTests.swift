@@ -67,6 +67,24 @@ final class TyprMechanicalKeyboardTests: XCTestCase {
         }
     }
 
+    func testMinimalKeyboardLabelsTakeTheFullKeyboardsInk() throws {
+        TyprKeycaps.designOverride = true
+        for isDark in [false, true] {
+            let palette = FullKeyboardPalette(isDark: isDark)
+            TyprKeycaps.begin(palette)
+            let fullKeyboardLabel = palette.keyText
+            TyprKeycaps.end()
+            let ink = try XCTUnwrap(TyprKeycaps.keyInk(isDark: isDark))
+            XCTAssertTrue(ink.isEqual(fullKeyboardLabel), "isDark=\(isDark)")
+        }
+        let light = try XCTUnwrap(TyprKeycaps.keyInk(isDark: false))
+        XCTAssertFalse(light.isEqual(TyprKeycaps.keyInk(isDark: true)), "light and dark differ")
+
+        TyprKeycaps.designOverride = false
+        XCTAssertNil(TyprKeycaps.keyInk(isDark: false), "the flat design keeps upstream's colours")
+        XCTAssertNil(TyprKeycaps.keyInk(isDark: true))
+    }
+
     func testOffDrawsUpstreamKeycapPixelForPixel() {
         let palette = FullKeyboardPalette(isDark: true)
         let upstream = render { $0.fillKeycap(CGRect(x: 8, y: 8, width: 33, height: 45), fill: palette.keyFill, shadow: palette.keyShadow) }
