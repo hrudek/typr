@@ -282,10 +282,11 @@ struct TyprRewriteReader {
         }
     }
 
-    /// Replays `steps` the other way and waits for the host to show what it did at `start`,
-    /// through windows of any width. Nil when it does; else the strip's reason: the cursor is
-    /// lost while the host still shows the text read (`read`, or `start`'s windows where
-    /// longer) around it, and otherwise the text changed.
+    /// Replays `steps` the other way and, when the host showed every one, waits for it to show
+    /// what it did at `start` through windows of any width; a step that never showed fails, as
+    /// repeating text can match at a wrong spot. Nil when it's back; else the strip's reason:
+    /// the cursor is lost while the host still shows the text read (`read`, or `start`'s
+    /// windows where longer) around it, and otherwise the text changed.
     private func returned(
         to start: Context,
         undoing steps: [Int],
@@ -293,14 +294,17 @@ struct TyprRewriteReader {
         read: (before: String, after: String)
     ) async -> String? {
         var context = Context(target)
+        var replayed = true
         for step in steps.reversed() {
-            guard let next = await move(forward ? -step : step, from: context) else { break }
+            guard let next = await move(forward ? -step : step, from: context) else {
+                replayed = false
+                break
+            }
             context = next
         }
         let deadline = ContinuousClock.now + TyprRewrite.settleTimeout
-        while true {
-            let now = Context(target)
-            if Self.agrees(now, start) { return nil }
+        while replayed {
+            if Self.agrees(Context(target), start) { return nil }
             if ContinuousClock.now >= deadline { break }
             await Task.detached { try? await Task.sleep(for: TyprRewrite.settlePoll) }.value
         }
@@ -469,8 +473,9 @@ struct TyprRewriteEditor {
         guard await settled({ Self.stillShows($0, scope) }, within: TyprRewrite.settleTimeout) else {
             let read = scope.context.before + (scope.kind == .selection ? scope.text : "") + (scope.context.after ?? "")
             let now = TyprRewrite.Context(target)
-            let moved = TyprRewrite.showsSomewhere(now, in: scope.text, whole: scope.kind == .field)
-                || TyprRewrite.showsSomewhere(now, in: read, whole: false)
+            let whole = scope.kind == .field
+            let moved = TyprRewrite.showsSomewhere(now, in: scope.text, whole: whole)
+                || (!whole && TyprRewrite.showsSomewhere(now, in: read, whole: false))
             return failed(moved ? .cursorMoved : .changed, at: "beforeReplace", scope)
         }
         let done = TyprRewriteUndo(original: scope.text, rewritten: rewritten, cursorFromEnd: scope.cursorFromEnd)

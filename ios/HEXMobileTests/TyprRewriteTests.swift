@@ -271,9 +271,9 @@ final class TyprRewriteTests: XCTestCase {
         let middle = long.utf16.count / 2
         let field = TyprRewriteField(long, cursor: middle, window: 40)
         field.slowMove = 1
-        field.lag = .milliseconds(500)
+        field.lag = .milliseconds(400)
         guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
-        XCTAssertEqual(scope.kind, .field, "a move that shows after 500 ms is waited for")
+        XCTAssertEqual(scope.kind, .field, "a move that shows after 400 ms is waited for")
         XCTAssertEqual(scope.text, long)
         XCTAssertEqual(field.cursor, middle)
         let rewritten = long.replacingOccurrences(of: "um, basically ", with: "")
@@ -308,6 +308,32 @@ final class TyprRewriteTests: XCTestCase {
         let outcome = await TyprRewriteEditor(target: replacing).replace(scope, with: twoChangesRewritten)
         XCTAssertEqual(outcome, .cursorLost, "the step to the first change never showed")
         XCTAssertEqual(replacing.text, twoChanges)
+    }
+
+    func testAReturnStepTheHostNeverShowsFailsEvenWhereTheTextRepeats() async {
+        let text = String(repeating: "abcd", count: 4)
+        let field = TyprRewriteField(text, cursor: 8, window: 2)
+        field.dropsMove = 7
+        let result = await read(field)
+        XCTAssertEqual(result, .refused(TyprRewrite.Message.cursorLost), "\"abcd\" two characters back looks like the start")
+        XCTAssertEqual(field.text, text)
+    }
+
+    func testTextAddedAtAFieldsEdgeIsATextChange() async throws {
+        let text = "Some text here."
+        for edit in ["start", "end"] {
+            let field = TyprRewriteField(text, cursor: 5)
+            guard case .scope(let scope) = await read(field) else { return XCTFail("refused") }
+            if edit == "start" {
+                field.text = "More. " + text
+                field.cursor += 6
+            } else {
+                field.text += " More."
+            }
+            let outcome = await TyprRewriteEditor(target: field).replace(scope, with: "Other text.")
+            XCTAssertEqual(outcome, .changed, "text added at the \(edit), the cursor where it was")
+            XCTAssertEqual(field.text.count, text.count + 6)
+        }
     }
 
     func testAMovedCursorOrSelectionIsNotATextChange() async throws {
