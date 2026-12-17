@@ -1,0 +1,6 @@
+# Local builds and simulator runs on Linux with ios-sim (dotfiles; `ios-sim help`).
+# Builds upstream's HEX app as it is; the Typr overlay (identity) stays CI-only.
+PROJECT_DIR=ios
+SCHEME=HEXMobile
+# x86sim's build system rejects the string catalog variations in AppShortcuts.xcstrings; skip that check here.
+BUILD_SETTINGS=(LM_ENABLE_STRING_VALIDATION=NO LM_NO_APP_SHORTCUT_LOCALIZATION=YES)
