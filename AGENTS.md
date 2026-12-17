@@ -16,6 +16,10 @@ Behaviour is upstream's; Typr adds only what this file lists.
 - Typr features: new files in Typr-named folders (`ios/**/Typr*`), hooked into
   upstream files with as few lines as possible.
 - `t3.json`: points T3 Code's project icon at `.github/typr/t3-icon.png`.
+- `.ios-sim`: settings for `ios-sim` (local Linux builds and simulator tests
+  via simbox/x86sim: `ios-sim build|run|test`). Builds upstream's app without
+  the overlay; identity, signing and TestFlight stay in CI. Its xcodegen run
+  may rewrite upstream files such as `ios/HEXMobile/Info.plist`: never commit those.
 - This `AGENTS.md`.
 
 ## Rules
