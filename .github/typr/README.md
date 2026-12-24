@@ -6,10 +6,10 @@ Builds upstream Hex's `ios/` as Typr. Nothing here changes upstream files in Git
 
 ```text
 Checks (typr-checks.yml): script tests, ShellCheck, actionlint; scope + labels on PRs
-TestFlight (typr-ci.yml): push to dev with changed app inputs → changelog → one macOS job: archive, sign,
-  upload → build record
+TestFlight (typr-ci.yml): push to dev with changed app inputs → changelog → unsigned archive → sign
+  → upload → build record
   manual: upload=true (dev only) or upload=false (archive + sign, any branch*)
-Runner retry (typr-retry.yml): re-runs a macOS job that never got a runner (5/10/20 min)
+Runner retry (typr-retry.yml): re-runs macOS jobs that never got a runner (5/10/20 min)
 Review (typr-review.yml): Claude reviews each PR commit; skipped while CLAUDE_CODE_OAUTH_TOKEN is unset
 Upstream sync (typr-sync.yml): dispatched daily at 04:00 Europe/Berlin by a T3 Code scheduled task (`gh workflow run typr-sync.yml -R hrudek/typr --ref dev`); manual dispatch works too → rebase Typr commits onto upstream dev
   → squash them by feature → Linux checks + overlay check → push dev [skip ci] → disable upstream workflows → start TestFlight
@@ -44,7 +44,7 @@ Upstream sync (typr-sync.yml): dispatched daily at 04:00 Europe/Berlin by a T3 C
 
 - **Changelog** (`changelog.py`): a Linux job writes `TyprChangelog.json` (German bullets
   by Claude Haiku in `typr-agent`; plain titles without token, on a timeout or bad output) and
-  the build job copies it to `ios/HEXMobile/Typr/`, so it is bundled but never committed.
+  the archive job copies it to `ios/HEXMobile/Typr/`, so it is bundled but never committed.
   "Typr": dev PRs named in the Typr commits and not in the last record, without CI-only PRs or
   ci/test/docs/chore titles. "Von Hex": upstream commits since the last record's upstream
   base that change app inputs. The record (upstream base + PR numbers) is the artifact
@@ -56,10 +56,13 @@ Upstream sync (typr-sync.yml): dispatched daily at 04:00 Europe/Berlin by a T3 C
   `mark.py`, `mark/`, `prepare.sh` and `AppIcon.icon`. Tests and their fixtures, Rust, Android,
   site, docs and other pipeline edits start no macOS job.
 - **Simulator tests** run locally on Linux with `ios-sim test` (settings in `.ios-sim`), not in CI.
-- **Build queue**: a running macOS build is never cancelled and only the newest waiting TestFlight
-  build follows it. A run whose app inputs `dev` has already replaced skips its build
-  (`superseded.sh`), so an older run cannot push a newer one out of the queue. `upload=false` runs
-  queue separately, per branch.
+- **Two macOS jobs**: the archive runs upstream code and packages that the daily sync brings in
+  unattended, so it gets no environment and no secrets. Signing and upload run on a fresh runner
+  that receives only the age-encrypted archive.
+- **Build queue**: a running archive or sign job is never cancelled and only the newest waiting
+  one follows. A run whose app inputs `dev` has already replaced skips its build
+  (`superseded.sh`), so an older run cannot push a newer one out of the queue. `upload=false`
+  runs queue separately. The runner retry still applies when `dev` moved without new app inputs.
 - **Identity** (`app.json`): `dev.rudek.typr`, `.keyboard`, `.widgets`, `.tests`;
   App Group `group.dev.rudek.typr`; team `2ZNGF24932`; App Store Connect
   "Typr Keyboard" (`6832515139`), group "Typr Internal". Upstream's URL scheme stays.
@@ -71,8 +74,7 @@ Upstream sync (typr-sync.yml): dispatched daily at 04:00 Europe/Berlin by a T3 C
   is upstream's (`ios/project.yml`).
 - **Environments**: `typr-testflight` (signing + ASC secrets), `typr-agent`
   (`CLAUDE_CODE_OAUTH_TOKEN`) and `typr-sync` (deploy key), all deployable from `dev`
-  only. *A branch run needs that branch in `typr-testflight`'s policy, or its
-  macOS job does not start.
+  only. *A branch proof needs that branch added to `typr-testflight`'s policy for the run.
 - **Runners**: `xcode-27` by default; variables `MACOS_BUILD_RUNNER` and `XCODE_PATH` override.
 
 ```sh

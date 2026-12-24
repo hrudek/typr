@@ -53,7 +53,7 @@ class ConfigTests(unittest.TestCase):
             for name in ('build.sh', 'config.py', 'app.json', 'cache-args.sh'):
                 shutil.copy(HERE / name, typr / name)
             (typr / 'prepare.sh').write_text('')
-            (typr / 'provenance.py').write_text('')
+            (typr / 'package-archive.py').write_text('')
             (root / 'ios').mkdir()
             (root / 'ios/project.yml').write_text('MARKETING_VERSION: 9.0.0\n')
             bin_dir = root / 'bin'
@@ -67,7 +67,7 @@ class ConfigTests(unittest.TestCase):
             env = {**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}',
                    'APP_CONFIG': json.dumps({'scheme': 'Typr', 'project': 'Typr.xcodeproj'}),
                    'SOURCE_SHA': 'abc', 'RUNNER_TEMP': str(runner_temp),
-                   'GITHUB_RUN_NUMBER': str(run_number),
+                   'ARTIFACT_AGE_RECIPIENT': 'age1x', 'GITHUB_RUN_NUMBER': str(run_number),
                    'GITHUB_RUN_ATTEMPT': str(attempt), 'GITHUB_STEP_SUMMARY': str(summary)}
             subprocess.run(['bash', str(typr / 'build.sh')], env=env, check=True,
                            capture_output=True, text=True)

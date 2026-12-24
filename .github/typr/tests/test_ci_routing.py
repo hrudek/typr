@@ -80,15 +80,16 @@ class SupersededTests(unittest.TestCase):
     commit = test_fingerprint.FingerprintTests.commit
     fingerprint = test_fingerprint.FingerprintTests.fingerprint
 
-    def superseded(self, path=None, remote=None):
+    def superseded(self, path=None, remote=None, fingerprint=None):
         self.git('checkout', '-qB', 'dev')
-        for name in ('fingerprint.sh', 'superseded.sh'):
-            self.change(f'.github/typr/{name}', (SCRIPTS / name).read_text())
-        self.commit()
+        self.change('.github/typr/superseded.sh', (SCRIPTS / 'superseded.sh').read_text())
+        self.change('.github/typr/fingerprint.sh', fingerprint or (SCRIPTS / 'fingerprint.sh').read_text())
+        self.git('add', '-A')
+        self.git('commit', '-q', '--allow-empty', '-m', 'scripts')
         self.git('checkout', '-q', '--detach')
         if path:
             self.git('checkout', '-q', 'dev')
-            self.change(path, 'newer push')
+            self.change(path, f'newer push {self.git("rev-parse", "HEAD")}')
             self.commit()
             self.git('checkout', '-q', '--detach', 'HEAD~1')
         with tempfile.TemporaryDirectory() as tmp:
@@ -113,6 +114,15 @@ class SupersededTests(unittest.TestCase):
         status, output = self.superseded(remote=str(self.root / 'missing'))
         self.assertNotEqual(status, 0)
         self.assertEqual(output, '')
+
+    def test_a_failing_fingerprint_never_drops_the_build(self):
+        fingerprint = (SCRIPTS / 'fingerprint.sh').read_text()
+        for failing in ('HEAD', 'FETCH_HEAD'):
+            broken = fingerprint.replace('set -euo pipefail\n', f'set -euo pipefail\n[[ "$2" != {failing} ]]\n')
+            with self.subTest(failing=failing):
+                status, output = self.superseded('ios/HEXMobile/App.swift', fingerprint=broken)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(output, '')
 
 
 class SignedOnlyTests(unittest.TestCase):

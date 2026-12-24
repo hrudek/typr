@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 from urllib.parse import quote
 
@@ -55,13 +57,24 @@ def eligible_job(job, annotations):
     )
 
 
+def same_app_inputs(repo, *commits):
+    fingerprint = Path(__file__).with_name('fingerprint.sh')
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(['git', 'init', '-q', tmp], check=True)
+        subprocess.run(['git', '-C', tmp, 'fetch', '-q', '--depth=1', '--filter=blob:none',
+                        f'https://github.com/{repo}.git', *commits], check=True)
+        return len({subprocess.check_output(['bash', str(fingerprint), tmp, commit])
+                    for commit in commits}) == 1
+
+
 def current_source(repo, run):
     branch = quote(run['head_branch'], safe='')
     try:
-        current = api(repo, f'branches/{branch}')
+        newest = api(repo, f'branches/{branch}')['commit']['sha']
+        return newest == run['head_sha'] or (
+            run['head_branch'] == 'dev' and same_app_inputs(repo, run['head_sha'], newest))
     except subprocess.CalledProcessError:
         return False
-    return current['commit']['sha'] == run['head_sha']
 
 
 def report(message):
@@ -77,7 +90,7 @@ def retry(repo, run_id):
         report('No capacity retry: unrelated run, not failed, or retry budget exhausted.')
         return
     if not current_source(repo, run):
-        report('No capacity retry: branch moved or was deleted.')
+        report('No capacity retry: the branch has newer app inputs or was deleted.')
         return
     jobs = pages(repo, f'actions/runs/{run_id}/jobs?filter=latest', 'jobs')
     candidate = None

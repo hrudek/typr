@@ -206,7 +206,7 @@ class Workflow(unittest.TestCase):
 
     def test_the_app_bundles_the_changelog_and_the_record_follows_an_upload(self):
         self.assertIn('cp "$RUNNER_TEMP/changelog/TyprChangelog.json" ios/HEXMobile/Typr/', job('build'))
-        self.assertIn("if: needs.decide.outputs.sign == 'testflight' && needs.build.result == 'success'",
+        self.assertIn("if: needs.decide.outputs.sign == 'testflight' && needs.sign.result == 'success'",
                       job('record'))
         self.assertIn('name: typr-build-record', job('record'))
         self.assertIn('artifacts?name=typr-build-record', job('changelog'))

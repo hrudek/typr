@@ -39,6 +39,7 @@ Behaviour is upstream's; Typr adds only what this file lists.
 - PRs run Linux checks (`typr-checks.yml`) and the Claude review. Changes under
   `.github/` need the `infra` label, new Markdown files the `docs` label.
 - A push to `dev` that changes iOS build inputs (`ios/`, the overlay) runs
-  one macOS job that archives, signs and uploads to TestFlight. Nothing else
+  two macOS jobs: an archive without secrets, because it runs upstream code, then
+  signing and the TestFlight upload on a fresh runner. Nothing else
   starts a macOS runner.
 - Simulator tests run locally on Linux with `ios-sim test`, not in CI.

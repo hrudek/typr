@@ -19,7 +19,7 @@ class CapacityTests(unittest.TestCase):
             'status': 'completed', 'conclusion': 'failure', 'run_attempt': 1,
             'head_sha': 'a' * 40, 'head_branch': 'dev', 'html_url': 'https://example/run/42',
         }
-        self.job = {'id': 9, 'name': 'Build, sign and upload', 'runner_id': 0,
+        self.job = {'id': 9, 'name': 'Unsigned archive', 'runner_id': 0,
                     'steps': [], 'labels': ['xcode-27'], 'conclusion': 'cancelled'}
         self.annotations = [{'annotation_level': 'failure', 'message': capacity.CAPACITY_ERROR}]
 
@@ -63,17 +63,28 @@ class CapacityTests(unittest.TestCase):
                 self.assertEqual(api.call_args.args, (REPO, 'actions/jobs/9/rerun'))
                 self.assertEqual(api.call_args.kwargs, {'method': 'POST'})
 
-    def test_retry_picks_the_build_job_not_the_skipped_record_job(self):
-        skipped = [dict(self.job, id=10, name='Record build for the next changelog', conclusion='skipped')]
+    def test_a_sign_job_without_runner_is_rerun_without_the_finished_archive(self):
+        archive = {**self.job, 'id': 8, 'runner_id': 1, 'steps': [{'name': 'Archive'}], 'conclusion': 'success'}
+        sign = {**self.job, 'name': 'Sign (testflight)'}
         with patch.object(capacity, 'api', side_effect=[self.run, self.run, None]) as api, \
-                patch.object(capacity, 'pages', side_effect=[skipped + [self.job], [], self.annotations]), \
+                patch.object(capacity, 'pages', side_effect=[[archive, sign], self.annotations]), \
+                patch.object(capacity, 'current_source', return_value=True), \
+                patch.object(capacity.time, 'sleep'), patch.object(capacity, 'report'):
+            capacity.retry(REPO, '42')
+            self.assertEqual(api.call_args.args, (REPO, 'actions/jobs/9/rerun'))
+
+    def test_retry_picks_the_archive_not_the_skipped_later_jobs(self):
+        skipped = [dict(self.job, id=10, name='Sign (testflight)', conclusion='skipped'),
+                   dict(self.job, id=11, name='Record build for the next changelog', conclusion='skipped')]
+        with patch.object(capacity, 'api', side_effect=[self.run, self.run, None]) as api, \
+                patch.object(capacity, 'pages', side_effect=[skipped + [self.job], [], [], self.annotations]), \
                 patch.object(capacity, 'current_source', return_value=True), \
                 patch.object(capacity.time, 'sleep'), patch.object(capacity, 'report'):
             capacity.retry(REPO, '42')
             self.assertEqual(api.call_args.args, (REPO, 'actions/jobs/9/rerun'))
             self.assertEqual(api.call_args.kwargs, {'method': 'POST'})
 
-    def test_never_reruns_a_build_that_ran(self):
+    def test_never_reruns_a_job_that_ran(self):
         job = {**self.job, 'runner_id': 1, 'steps': [{'name': 'Upload to App Store Connect for TestFlight processing'}], 'conclusion': 'failure'}
         with patch.object(capacity, 'api', return_value=self.run) as api, \
                 patch.object(capacity, 'pages', return_value=[job]) as pages, \
@@ -103,9 +114,17 @@ class CapacityTests(unittest.TestCase):
             pages.assert_not_called()
             sleep.assert_not_called()
 
-    def test_only_unmoved_branch_is_current(self):
-        with patch.object(capacity, 'api', return_value={'commit': {'sha': 'b' * 40}}):
+    def test_a_moved_branch_is_current_only_on_dev_with_the_same_app_inputs(self):
+        with patch.object(capacity, 'api', return_value={'commit': {'sha': 'b' * 40}}), \
+                patch.object(capacity, 'same_app_inputs') as same:
+            for result in (True, False):
+                same.return_value = result
+                self.assertEqual(capacity.current_source(REPO, self.run), result)
+            same.side_effect = capacity.subprocess.CalledProcessError(1, 'git')
             self.assertFalse(capacity.current_source(REPO, self.run))
+            same.reset_mock(side_effect=True)
+            self.assertFalse(capacity.current_source(REPO, {**self.run, 'head_branch': 'topic'}))
+            same.assert_not_called()
         with patch.object(capacity, 'api', return_value={'commit': {'sha': self.run['head_sha']}}):
             self.assertTrue(capacity.current_source(REPO, self.run))
 
