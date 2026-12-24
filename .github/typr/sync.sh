@@ -14,7 +14,7 @@ drive() {
   while in_rebase; do
     (( ++rounds <= 500 )) || { echo 'Rebase does not advance' >&2; exit 1; }
     mapfile -t files < <(git diff --name-only --diff-filter=U)
-    if printf '%s\n' "${files[@]}" | grep -qx AGENTS.md; then
+    if grep -qx AGENTS.md < <(printf '%s\n' "${files[@]}"); then
       echo 'AGENTS.md conflict: keeping the Typr version'
       git checkout --theirs -- AGENTS.md
       git add AGENTS.md

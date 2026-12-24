@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 from urllib.parse import quote
 
-WORKFLOWS = {
-    '.github/workflows/typr-ci.yml',
-    '.github/workflows/typr-simulator.yml',
-}
+WORKFLOW = '.github/workflows/typr-ci.yml'
 DELAYS = (300, 600, 1200)
 HOSTED_MACOS_LABELS = ('macos-', 'xcode-')
 CAPACITY_ERROR = 'The job was not acquired by Runner of type hosted even after multiple attempts'
@@ -37,7 +36,7 @@ def eligible_run(run, repo):
     return (
         run['repository']['full_name'] == repo
         and (run.get('head_repository') or {}).get('full_name') == repo
-        and run['path'] in WORKFLOWS
+        and run['path'] == WORKFLOW
         and run['event'] in ('push', 'workflow_dispatch')
         and run['status'] == 'completed'
         # GitHub capacity loss produces a failed run with a cancelled job.
@@ -58,13 +57,24 @@ def eligible_job(job, annotations):
     )
 
 
+def same_app_inputs(repo, *commits):
+    fingerprint = Path(__file__).with_name('fingerprint.sh')
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(['git', 'init', '-q', tmp], check=True)
+        subprocess.run(['git', '-C', tmp, 'fetch', '-q', '--depth=1', '--filter=blob:none',
+                        f'https://github.com/{repo}.git', *commits], check=True)
+        return len({subprocess.check_output(['bash', str(fingerprint), tmp, commit])
+                    for commit in commits}) == 1
+
+
 def current_source(repo, run):
     branch = quote(run['head_branch'], safe='')
     try:
-        current = api(repo, f'branches/{branch}')
+        newest = api(repo, f'branches/{branch}')['commit']['sha']
+        return newest == run['head_sha'] or (
+            run['head_branch'] == 'dev' and same_app_inputs(repo, run['head_sha'], newest))
     except subprocess.CalledProcessError:
         return False
-    return current['commit']['sha'] == run['head_sha']
 
 
 def report(message):
@@ -80,7 +90,7 @@ def retry(repo, run_id):
         report('No capacity retry: unrelated run, not failed, or retry budget exhausted.')
         return
     if not current_source(repo, run):
-        report('No capacity retry: branch moved or was deleted.')
+        report('No capacity retry: the branch has newer app inputs or was deleted.')
         return
     jobs = pages(repo, f'actions/runs/{run_id}/jobs?filter=latest', 'jobs')
     candidate = None

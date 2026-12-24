@@ -52,7 +52,7 @@ find_go() {
   local candidate
   while IFS= read -r candidate; do
     [[ -n "$candidate" && -x "$candidate" ]] || continue
-    if "$candidate" version | grep -qE 'go1\.(2[5-9]|[3-9][0-9])'; then
+    if grep -qE 'go1\.(2[5-9]|[3-9][0-9])' <<<"$("$candidate" version)"; then
       echo "$candidate"
       return 0
     fi

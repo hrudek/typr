@@ -14,9 +14,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: typr-ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'push' && github.run_id || '' }}
-  cancel-in-progress: false
+# Archive and sign each run one TestFlight build at a time; a running job is never cancelled and only the
+# newest waiting one follows. The locks sit on the jobs because GitHub cancels a waiting run or job when
+# another one queues: a push without app changes or an upload=false run must not cancel a TestFlight build.
 
 jobs:
   decide:
@@ -42,7 +42,7 @@ jobs:
       - name: Load identity
         id: config
         run: python3 .github/typr/config.py
-      - name: Which iOS lanes changed, and what gets signed?
+      - name: Did the app inputs change, and what gets signed?
         id: decide
         env:
           EVENT: ${{ github.event_name }}
@@ -65,6 +65,8 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
+    outputs:
+      superseded: ${{ steps.superseded.outputs.superseded }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -102,14 +104,19 @@ jobs:
           path: ${{ runner.temp }}/changelog/
           if-no-files-found: error
           retention-days: 7
+      - name: Does a newer push replace this build?
+        id: superseded
+        if: ${{ !cancelled() && needs.decide.outputs.sign == 'testflight' }}
+        run: bash .github/typr/superseded.sh "https://github.com/$GH_REPO.git"
 
+  # Runs upstream's build code, so it gets no secrets; signing happens on a fresh runner.
   build:
     name: Unsigned archive
     needs: [decide, changelog]
-    if: needs.decide.outputs.build == 'true'
+    if: ${{ !cancelled() && needs.decide.outputs.build == 'true' && needs.changelog.outputs.superseded != 'true' }}
     concurrency:
-      group: typr-ci-build-${{ github.event_name == 'push' && 'push' || github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
+      group: typr-ci-build-${{ needs.decide.outputs.sign == 'testflight' && 'testflight' || github.ref }}
+      cancel-in-progress: false
     runs-on: ${{ vars.MACOS_BUILD_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
     env:
@@ -194,7 +201,7 @@ jobs:
   sign:
     name: Sign (${{ needs.decide.outputs.sign }})
     needs: [decide, build]
-    if: needs.decide.outputs.sign != '' && needs.build.result == 'success'
+    if: ${{ !cancelled() && needs.decide.outputs.sign != '' && needs.build.result == 'success' }}
     concurrency:
       group: typr-ci-sign-${{ needs.decide.outputs.sign }}
       cancel-in-progress: false

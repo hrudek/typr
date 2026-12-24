@@ -120,11 +120,12 @@ class WorkflowJobTests(unittest.TestCase):
         self.assertIn('if npm install', install)
         self.assertIn('::warning::Installing Claude Code failed', install)
 
-    def test_regrouping_keeps_the_tree_so_lanes_follow_the_inputs_only(self):
+    def test_regrouping_keeps_the_tree_so_testflight_follows_the_inputs_only(self):
         self.assertIn('git diff --quiet rebased "$head"', job('group'))
-        self.assertIn('fingerprint.sh . "$START" "$mode"', job('validate'))
-        self.assertIn('fingerprint.sh . HEAD "$mode"', job('validate'))
+        self.assertIn('fingerprint.sh . "$START"', job('validate'))
+        self.assertIn('fingerprint.sh . HEAD', job('validate'))
         self.assertIn('[skip ci]', job('push'))
+        self.assertEqual(re.findall(r'gh workflow run (\S+)', job('push')), ['typr-ci.yml'])
 
 
     def test_regroup_reaches_only_the_plan_step_and_the_group_job(self):

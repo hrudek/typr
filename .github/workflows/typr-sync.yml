@@ -208,8 +208,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       head: ${{ steps.load.outputs.head }}
-      app: ${{ steps.lanes.outputs.app }}
-      test: ${{ steps.lanes.outputs.test }}
+      app: ${{ steps.inputs.outputs.app }}
     env:
       START: ${{ needs.rebase.outputs.start }}
       UPSTREAM: ${{ needs.rebase.outputs.upstream }}
@@ -238,18 +237,16 @@ jobs:
         run: |
           git worktree add -q --detach "$RUNNER_TEMP/drift" HEAD
           python3 .github/typr/overlay.py "$RUNNER_TEMP/drift"
-      - name: Which iOS lanes changed?
-        id: lanes
+      - name: Did the app inputs change?
+        id: inputs
         run: |
-          for mode in app test; do
-            changed=true
-            [[ "$(bash .github/typr/fingerprint.sh . "$START" "$mode")" != "$(bash .github/typr/fingerprint.sh . HEAD "$mode")" ]] || changed=false
-            echo "$mode=$changed" | tee -a "$GITHUB_OUTPUT"
-          done
+          changed=true
+          [[ "$(bash .github/typr/fingerprint.sh . "$START")" != "$(bash .github/typr/fingerprint.sh . HEAD)" ]] || changed=false
+          echo "app=$changed" | tee -a "$GITHUB_OUTPUT"
 
   # Runs no repository code: it holds the deploy key. The [skip ci] marker commit on top keeps
   # the push from starting any workflow, so new upstream workflows are disabled before they can
-  # run; Typr's own workflows are dispatched by the lanes that changed. The next sync drops the
+  # run; TestFlight is dispatched when the app inputs changed. The next sync drops the
   # empty marker (sync.sh rebases with --no-keep-empty).
   push:
     name: Push dev
@@ -315,13 +312,11 @@ jobs:
                 echo "::warning::Cancelling upstream run $id"
                 gh api -X POST "repos/$GH_REPO/actions/runs/$id/cancel" >/dev/null || true
               done
-      - name: Start Typr's iOS lanes
+      - name: Start TestFlight
         env:
           APP: ${{ needs.validate.outputs.app }}
-          TEST: ${{ needs.validate.outputs.test }}
         run: |
           [[ "$APP" != true ]] || gh workflow run typr-ci.yml --ref dev -f upload=true
-          [[ "$TEST" != true ]] || gh workflow run typr-simulator.yml --ref dev
           {
             echo '### Upstream sync'
             echo "| | |"; echo "|---|---|"
@@ -329,7 +324,6 @@ jobs:
             echo "| Upstream dev | \`${UPSTREAM:0:8}\` ($(git rev-list --count "$(git merge-base "$START" "$UPSTREAM")..$UPSTREAM") new commits) |"
             echo "| New dev | \`$(git rev-parse --short=8 HEAD)\` ($(git rev-list --count "$UPSTREAM..$HEAD_SHA") Typr commits + [skip ci] marker) |"
             echo "| TestFlight started | $APP |"
-            echo "| Simulator tests started | $TEST |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   overlap:

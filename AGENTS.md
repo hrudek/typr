@@ -8,7 +8,7 @@ Behaviour is upstream's; Typr adds only what this file lists.
 ## Where the Typr layer lives
 
 - `.github/workflows/typr-*.yml` and `.github/typr/**`: Typr's own CI
-  (checks, simulator tests, TestFlight, runner retry, review). See
+  (checks, TestFlight, runner retry, review). See
   `.github/typr/README.md`. Upstream's workflows are disabled in this repo.
 - `.github/typr/overlay.py`: applies Typr's identity (bundle IDs, App Group,
   team, display name, icon) to upstream's `ios/` at build time, in CI only.
@@ -39,5 +39,7 @@ Behaviour is upstream's; Typr adds only what this file lists.
 - PRs run Linux checks (`typr-checks.yml`) and the Claude review. Changes under
   `.github/` need the `infra` label, new Markdown files the `docs` label.
 - A push to `dev` that changes iOS build inputs (`ios/`, the overlay) runs
-  simulator tests and archives, signs and uploads to TestFlight. Nothing else
+  two macOS jobs: an archive without secrets, because it runs upstream code, then
+  signing and the TestFlight upload on a fresh runner. Nothing else
   starts a macOS runner.
+- Simulator tests run locally on Linux with `ios-sim test`, not in CI.
