@@ -173,7 +173,7 @@ final class SwipeTyping {
         let promotionThreshold = stroke.wasMidWord ? threshold * 1.65 : threshold
         guard let first = stroke.points.first, hypot(point.x - first.x, point.y - first.y) > promotionThreshold,
               !touch.committed, engine.activeAccentMenu == nil,
-              touch.flick == nil, engine.allowsSwipes else { return false }
+              !engine.layout.typrKeepsPull(touch, at: point), engine.allowsSwipes else { return false }
         pending[id] = nil
         syncWords()
         engine.beginSwipe(touchID: id)

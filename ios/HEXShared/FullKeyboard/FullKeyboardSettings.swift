@@ -511,8 +511,8 @@ struct FullKeyboardSettings {
     /// Settings › Labs › Numbers on row 1 (off by default): on an iPhone, 1 to 0 sit on the
     /// top-row letters and a pull straight down types them, as a docked iPad's key flicks do
     /// (`KeyboardFlicks.onPhone`); a long-press accent menu this touch opened closes for the
-    /// digit. Rows 2 and 3 and the 123 page keep their letters and symbols, and every other
-    /// keyboard and posture is unchanged. Stored as `experiments.rowOneNumbers`.
+    /// digit. Rows 2 and 3 and the 123 page keep their letters and symbols, and an iPad
+    /// and a turned iPhone are unchanged. Stored as `experiments.rowOneNumbers`.
     var rowOneNumbers: Bool {
         get { defaults?.bool(forKey: Key.rowOneNumbers) ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.rowOneNumbers) }

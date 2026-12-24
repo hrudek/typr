@@ -1311,7 +1311,7 @@ targets, and no physical iPhone run checks it.
 
 Off by default
 (`experiments.rowOneNumbers`, App Group). With it on, an iPhone's top-row letters carry 1 to
-0, in their columns (q 1 … p 0), upright only (the phone's turned keys are 32 pt, too short for a label and its
+0, in their columns (q 1 … p 0), upright only, on the Duo folded and unfolded too (the phone's turned keys are 32 pt, too short for a label and its
 digit), with nothing on rows 2 and 3 and nothing on the 123 and #+= pages: the digits only, where a docked iPad's key flicks carry symbols too. A finger that
 goes down on a top-row letter and then more down than across starts a flick
 (`FullKeyboardEngine.moveFlick`): the touch keeps its key (no slide onto the row below, no
@@ -1323,9 +1323,12 @@ down closes the callout and flicks the digit (`AccentCatalog`'s options still op
 hold, and sliding left or right still picks one). The letter keeps its own label and place at
 the key's size; the digit sits 10.5 pt below the keycap's top at 10.5 pt and comes down to the
 middle at 20 pt as the letter fades, and with Reduce Motion it takes the letter's place at once
-past half way. Row 1 has to be ten letters: Deutsch (`ü` makes it eleven), Русский,
-Українська and Ελληνικά have none. A docked iPad keeps Settings › Keyboard › Key flicks and
-its own rows; the Duo folded, the floating iPad, the number pad and the dictation bar draw
+past half way. On Typr's mechanical keycaps the digit sits in the upper right corner instead.
+Row 1 needs at least ten letters, and only the first ten carry digits: `ü` in Deutsch, `å` in Norsk
+and Svenska, `х` in Русский and `х ї` in Українська have none, nor does any key in Ελληνικά or
+on Dvorak. Split, the letter both halves repeat carries its digit on both. With Swipe typing, a
+finger that leaves a straight pull (three quarters of a key sideways, or down to row 3) swipes a word. A docked iPad keeps Settings › Keyboard › Key flicks and
+its own rows; the floating iPad, the number pad and the dictation bar draw
 the same keys either way. Off, every key is exactly the one it was. Unit tests only
 (`KeyboardLayoutTests.testIPhoneRowOneNumbersAreTheTopRowsDigitsOnly`,
 `FullKeyboardEngineTests.testPhoneRowOneNumbers`): no CI compiles the iOS targets, no simulator

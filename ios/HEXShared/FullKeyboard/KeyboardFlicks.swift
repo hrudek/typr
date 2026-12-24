@@ -77,17 +77,17 @@ nonisolated enum KeyboardFlicks {
         }
     }
 
-    /// The digits over an iPhone's row 1 only (Settings › Labs › Numbers on row 1): ten letters,
-    /// 1 to 0 in their columns. Rows 2 and 3 and the 123 page keep their letters and symbols, so
+    /// The digits over an iPhone's row 1 only (Settings › Labs › Numbers on row 1): its first ten
+    /// letters, 1 to 0 in their columns. Rows 2 and 3 and the 123 page keep their letters and symbols, so
     /// the phone's keys flick numbers and nothing else.
     static func addPhoneDigits(to keys: inout [KeyboardKey], layer: KeyboardLayer) {
         guard layer == .letters else { return }
         let letters = keys.indices
             .filter { keys[$0].row == 0 && keys[$0].shifted == nil && keys[$0].character?.first?.isLetter == true }
             .sorted { keys[$0].frame.minX < keys[$1].frame.minX }
-        guard letters.count == digits.count else { return }
-        for (n, i) in letters.enumerated() {
-            keys[i].flick = digits[n]
+        let flicks = TyprRowOneNumbers.digits(over: letters.compactMap { keys[$0].character })
+        for i in letters {
+            keys[i].flick = keys[i].character.flatMap { flicks[$0] }
         }
     }
 }

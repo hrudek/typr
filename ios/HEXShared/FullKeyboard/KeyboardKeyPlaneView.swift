@@ -374,6 +374,10 @@ final class KeyboardKeyPlaneView: UIView {
             size = 10.5 + 9.5 * p
             centre = frame.minY + 10.5 + (frame.midY - frame.minY - 10.5) * p
         }
+        if engine.layout.metrics.pad == nil, let digit = TyprKeycaps.cornerDigit(flick, on: frame, progress: p) {
+            drawText(flick, in: digit.frame, font: digit.font, color: palette.keyText)
+            return
+        }
         let flickFrame = CGRect(x: frame.minX, y: centre - frame.height / 2, width: frame.width, height: frame.height)
         let color = palette.keyText.withAlphaComponent(0.45 + 0.55 * min(1, 2 * p))
         drawText(flick, in: flickFrame, font: UIFont.systemFont(ofSize: size, weight: .regular), color: color)

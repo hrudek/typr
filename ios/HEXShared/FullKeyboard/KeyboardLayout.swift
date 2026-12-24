@@ -663,6 +663,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
     /// Settings › Labs › Tools in the bar: the arrow's cell, at the strip's end away from the Hex
     /// key, comes off the suggestion slots (`StripToolsView.cellWidth`). 0 while it's off.
     var stripToolsWidth: CGFloat = 0
+    /// Typr: Numbers on row 1 as these keys were built, so a second keyboard view knows its own are stale.
+    let typrRowOneNumbers = KeyboardFlicks.onPhone
 
     init(
         width: CGFloat,
@@ -740,7 +742,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         let rowsField: KeyboardFieldKind = field.isNumberPad && metrics.pad == nil ? .text : field
         padLetterWidth = nil
         if posture.splitsKeyboard, orientation == .portrait, !joinsUnfoldedKeyboard {
-            let built = Self.buildSplitKeys(
+            var built = Self.buildSplitKeys(
                 width: width,
                 metrics: metrics,
                 layer: layer,
@@ -755,6 +757,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 commaPeriodKeys: self.commaPeriodKeys,
                 noCommaKey: self.noCommaKey
             )
+            if KeyboardFlicks.onPhone { KeyboardFlicks.addPhoneDigits(to: &built.keys, layer: layer) }
             self.keys = built.keys
             self.split = built.split
         } else {
@@ -777,7 +780,7 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
             )
             // Settings › Labs › Numbers on row 1: an iPhone's top-row letters flick 1 to 0 (a
             // docked iPad's flicks come from its own rows, `KeyboardPadRows`).
-            if posture == .phone, metrics.pad == nil, orientation == .portrait, KeyboardFlicks.onPhone {
+            if metrics.pad == nil, orientation == .portrait, KeyboardFlicks.onPhone {
                 KeyboardFlicks.addPhoneDigits(to: &built, layer: layer)
             }
             self.keys = built
@@ -788,12 +791,12 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
     var isSplit: Bool { split != nil }
 
     /// Whether this layout's keys carry key flicks and a pull down types them: a docked iPad
-    /// with Settings › Keyboard › Key flicks on, or an upright iPhone with Settings › Labs ›
+    /// with Settings › Keyboard › Key flicks on, or an upright iPhone (the Duo too) with Settings › Labs ›
     /// Numbers on row 1 on (`KeyboardFlicks.onPhone`). Turned, the phone's 32 pt keys leave no
     /// room for a label and its digit. Every other layout never starts a flick.
     var flicksHere: Bool {
         if metrics.pad?.isDocked == true { return KeyboardFlicks.isEnabled }
-        return KeyboardFlicks.onPhone && metrics.pad == nil && posture == .phone && orientation == .portrait
+        return KeyboardFlicks.onPhone && metrics.pad == nil && orientation == .portrait
     }
 
     /// Whether this layout draws the experiment's row: joined Dvorak letters in any text,
