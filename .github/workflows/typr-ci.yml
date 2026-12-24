@@ -14,9 +14,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: typr-ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'push' && github.run_id || '' }}
-  cancel-in-progress: false
+# One TestFlight build runs at a time and only the newest waiting one follows; a running build is never
+# cancelled. The lock sits on the build job because GitHub cancels a waiting job when another one queues:
+# a push without app changes or an upload=false run must never cancel a waiting TestFlight build.
 
 jobs:
   decide:
@@ -42,7 +42,7 @@ jobs:
       - name: Load identity
         id: config
         run: python3 .github/typr/config.py
-      - name: Which iOS lanes changed, and what gets signed?
+      - name: Did the app inputs change, and what gets signed?
         id: decide
         env:
           EVENT: ${{ github.event_name }}
@@ -65,6 +65,8 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
+    outputs:
+      superseded: ${{ steps.superseded.outputs.superseded }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -102,16 +104,21 @@ jobs:
           path: ${{ runner.temp }}/changelog/
           if-no-files-found: error
           retention-days: 7
+      - name: Does a newer push replace this build?
+        id: superseded
+        if: ${{ !cancelled() && needs.decide.outputs.sign == 'testflight' }}
+        run: bash .github/typr/superseded.sh "https://github.com/$GH_REPO.git"
 
   build:
-    name: Unsigned archive
+    name: Build, sign and upload
     needs: [decide, changelog]
-    if: needs.decide.outputs.build == 'true'
+    if: ${{ !cancelled() && needs.decide.outputs.build == 'true' && needs.changelog.outputs.superseded != 'true' }}
     concurrency:
-      group: typr-ci-build-${{ github.event_name == 'push' && 'push' || github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
+      group: typr-ci-build-${{ needs.decide.outputs.sign == 'testflight' && 'testflight' || github.ref }}
+      cancel-in-progress: false
     runs-on: ${{ vars.MACOS_BUILD_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
+    environment: typr-testflight
     env:
       CI: "true"
       APP_CONFIG: ${{ needs.decide.outputs.config }}
@@ -181,49 +188,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/CompilationCache
           key: ${{ steps.cache-keys.outputs.cas }}${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Upload encrypted archive and public provenance
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: typr-unsigned-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/output/archive.zip.age
-            ${{ runner.temp }}/output/build.json
-          if-no-files-found: error
-          retention-days: 7
-
-  sign:
-    name: Sign (${{ needs.decide.outputs.sign }})
-    needs: [decide, build]
-    if: needs.decide.outputs.sign != '' && needs.build.result == 'success'
-    concurrency:
-      group: typr-ci-sign-${{ needs.decide.outputs.sign }}
-      cancel-in-progress: false
-    runs-on: ${{ vars.MACOS_BUILD_RUNNER || 'xcode-27' }}
-    timeout-minutes: 30
-    environment: typr-testflight
-    env:
-      APP_CONFIG: ${{ needs.decide.outputs.config }}
-      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-      ARTIFACT_AGE_RECIPIENT: ${{ vars.ARTIFACT_AGE_RECIPIENT }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          sparse-checkout: .github/typr
-          persist-credentials: false
-      - name: Install pinned artifact encryption tool
-        run: bash .github/typr/install-age.sh
-      - name: Select and verify Xcode
-        env:
-          XCODE_PATH: ${{ vars.XCODE_PATH }}
-        run: bash .github/typr/select-xcode.sh
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: typr-unsigned-${{ github.run_id }}
-          path: ${{ runner.temp }}/input
-      - name: Decrypt archive with environment-protected identity
-        env:
-          ARTIFACT_AGE_IDENTITY: ${{ secrets.ARTIFACT_AGE_IDENTITY }}
-        run: bash .github/typr/decrypt-artifact.sh "$RUNNER_TEMP/input/archive.zip.age" "$RUNNER_TEMP/input/archive.zip"
       - name: Sign and export IPA
         env:
           IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
@@ -272,8 +236,8 @@ jobs:
 
   record:
     name: Record build for the next changelog
-    needs: [decide, changelog, sign]
-    if: needs.decide.outputs.sign == 'testflight' && needs.sign.result == 'success'
+    needs: [decide, changelog, build]
+    if: needs.decide.outputs.sign == 'testflight' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true

@@ -19,14 +19,12 @@ class CapacityTests(unittest.TestCase):
             'status': 'completed', 'conclusion': 'failure', 'run_attempt': 1,
             'head_sha': 'a' * 40, 'head_branch': 'dev', 'html_url': 'https://example/run/42',
         }
-        self.job = {'id': 9, 'name': 'Simulator tests', 'runner_id': 0,
+        self.job = {'id': 9, 'name': 'Build, sign and upload', 'runner_id': 0,
                     'steps': [], 'labels': ['xcode-27'], 'conclusion': 'cancelled'}
         self.annotations = [{'annotation_level': 'failure', 'message': capacity.CAPACITY_ERROR}]
 
     def test_only_failed_same_repo_allowlisted_runs_with_budget(self):
         self.assertTrue(capacity.eligible_run(self.run, REPO))
-        self.assertTrue(capacity.eligible_run(
-            {**self.run, 'path': '.github/workflows/typr-simulator.yml'}, REPO))
         self.assertFalse(capacity.eligible_run(
             {**self.run, 'path': '.github/workflows/typr-checks.yml'}, REPO))
         for change in (
@@ -42,7 +40,7 @@ class CapacityTests(unittest.TestCase):
     def test_requires_exact_failure_and_no_runner_or_executed_steps(self):
         self.assertTrue(capacity.eligible_job(self.job, self.annotations))
         self.assertTrue(capacity.eligible_job({**self.job, 'labels': ['macos-26']}, self.annotations))
-        for change in ({'runner_id': 123}, {'steps': [{'name': 'Run tests'}]},
+        for change in ({'runner_id': 123}, {'steps': [{'name': 'Sign and export IPA'}]},
                        {'labels': ['self-hosted', 'macOS']}, {'labels': ['ubuntu-latest']},
                        {'conclusion': 'success'}):
             with self.subTest(change=change):
@@ -65,19 +63,18 @@ class CapacityTests(unittest.TestCase):
                 self.assertEqual(api.call_args.args, (REPO, 'actions/jobs/9/rerun'))
                 self.assertEqual(api.call_args.kwargs, {'method': 'POST'})
 
-    def test_test_only_retry_does_not_rerun_skipped_release_jobs(self):
-        skipped = [dict(self.job, id=10, name='Unsigned archive', conclusion='skipped'),
-                   dict(self.job, id=11, name='Sign ()', conclusion='skipped')]
+    def test_retry_picks_the_build_job_not_the_skipped_record_job(self):
+        skipped = [dict(self.job, id=10, name='Record build for the next changelog', conclusion='skipped')]
         with patch.object(capacity, 'api', side_effect=[self.run, self.run, None]) as api, \
-                patch.object(capacity, 'pages', side_effect=[skipped + [self.job], [], [], self.annotations]), \
+                patch.object(capacity, 'pages', side_effect=[skipped + [self.job], [], self.annotations]), \
                 patch.object(capacity, 'current_source', return_value=True), \
                 patch.object(capacity.time, 'sleep'), patch.object(capacity, 'report'):
             capacity.retry(REPO, '42')
             self.assertEqual(api.call_args.args, (REPO, 'actions/jobs/9/rerun'))
             self.assertEqual(api.call_args.kwargs, {'method': 'POST'})
 
-    def test_rejects_real_test_failures_without_wait_or_retry(self):
-        job = {**self.job, 'runner_id': 1, 'steps': [{'name': 'Tests'}], 'conclusion': 'failure'}
+    def test_never_reruns_a_build_that_ran(self):
+        job = {**self.job, 'runner_id': 1, 'steps': [{'name': 'Upload to App Store Connect for TestFlight processing'}], 'conclusion': 'failure'}
         with patch.object(capacity, 'api', return_value=self.run) as api, \
                 patch.object(capacity, 'pages', return_value=[job]) as pages, \
                 patch.object(capacity, 'current_source', return_value=True), \
@@ -118,7 +115,7 @@ class CapacityTests(unittest.TestCase):
 
     def test_workflow_uses_trusted_code_and_bounded_linux_wait(self):
         source = (ROOT / '.github/workflows/typr-retry.yml').read_text()
-        self.assertIn('workflows: ["TestFlight", "Simulator tests"]', source)
+        self.assertIn('workflows: ["TestFlight"]', source)
         self.assertIn('ref: dev', source)
         self.assertIn('runs-on: ubuntu-latest', source)
         self.assertIn('timeout-minutes: 25', source)

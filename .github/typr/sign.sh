@@ -36,14 +36,14 @@ security import "$RUNNER_TEMP/signing/certificate.p12" -P "$IOS_CERTIFICATE_PASS
 security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 rm "$RUNNER_TEMP/signing/certificate.p12"
-ditto -x -k "$RUNNER_TEMP/input/archive.zip" "$RUNNER_TEMP/signing"
+archive="$RUNNER_TEMP/output/App.xcarchive"
 python3 "$here/export-options.py" \
-  "$RUNNER_TEMP/signing/App.xcarchive" "$RUNNER_TEMP/signing/profiles" "$RUNNER_TEMP/signing/ExportOptions.plist"
+  "$archive" "$RUNNER_TEMP/signing/profiles" "$RUNNER_TEMP/signing/ExportOptions.plist"
 # An unsigned archive has no signed entitlements for Xcode to preserve. Seed
 # signatures with the reviewed capabilities before asking Xcode to re-export.
 python3 "$here/signing-entitlements.py" seed \
-  "$RUNNER_TEMP/signing/App.xcarchive" "$RUNNER_TEMP/signing/profiles" "$keychain"
-xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/signing/App.xcarchive" \
+  "$archive" "$RUNNER_TEMP/signing/profiles" "$keychain"
+xcodebuild -exportArchive -archivePath "$archive" \
   -exportOptionsPlist "$RUNNER_TEMP/signing/ExportOptions.plist" \
   -exportPath "$RUNNER_TEMP/signed" | tee "$RUNNER_TEMP/export.log"
 while IFS= read -r -d '' ipa; do
@@ -52,4 +52,4 @@ done < <(find "$RUNNER_TEMP/signed" -maxdepth 1 -name '*.ipa' -print0)
 mkdir -p "$RUNNER_TEMP/deliverables"
 find "$RUNNER_TEMP/signed" -maxdepth 1 -name '*.ipa' -exec cp {} "$RUNNER_TEMP/deliverables/" \;
 test "$(find "$RUNNER_TEMP/deliverables" -name '*.ipa' | wc -l | tr -d ' ')" = 1
-cp "$RUNNER_TEMP/input/build.json" "$RUNNER_TEMP/deliverables/build.json"
+cp "$RUNNER_TEMP/output/build.json" "$RUNNER_TEMP/deliverables/build.json"

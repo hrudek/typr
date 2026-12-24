@@ -7,6 +7,8 @@ import unittest
 import test_fingerprint
 from test_ci_fast_lane import DECIDE, condition
 
+SCRIPTS = Path(__file__).resolve().parents[1]
+
 
 class RoutingTests(unittest.TestCase):
     setUp = test_fingerprint.FingerprintTests.setUp
@@ -29,64 +31,88 @@ class RoutingTests(unittest.TestCase):
             return dict(line.split('=', 1) for line in output.read_text().splitlines())
 
     def test_routing_matrix(self):
-        for path, tests, build, lane in (
-            ('ios/HEXMobileTests/Example.swift', True, False, 'full'),
-            ('ios/HEXMobileTests/TyprExampleTests.swift', True, False, 'typr'),
-            ('ios/HEXShared/Typr/TyprExample.swift', True, True, 'typr'),
-            ('ios/HEXMobile/TyprExample.swift', True, True, 'typr'),
-            ('tests/fixtures/vocabulary/audio/term-hex-1.wav', True, False, 'full'),
-            ('tests/fixtures/hex-words/a.hexwords', True, False, 'full'),
-            ('ios/HEXMobile/App.swift', True, True, 'full'),
-            ('ios/project.yml', True, True, 'full'),
-            ('ios/unknown-config.xcconfig', True, True, 'full'),
-            ('.github/typr/app.json', True, True, 'full'),
-            ('README.md', False, False, 'full'),
-            ('ios/docs/keyboard.md', False, False, 'full'),
-            ('src/main.rs', False, False, 'full'),
-            ('android/app/src/Main.kt', False, False, 'full'),
-            ('site/index.html', False, False, 'full'),
-            ('.github/typr/build.sh', False, False, 'full'),
+        for path, build in (
+            ('ios/HEXMobileTests/Example.swift', False),
+            ('ios/HEXMobileTests/TyprExampleTests.swift', False),
+            ('ios/HEXShared/Typr/TyprExample.swift', True),
+            ('ios/HEXMobile/TyprExample.swift', True),
+            ('tests/fixtures/vocabulary/audio/term-hex-1.wav', False),
+            ('tests/fixtures/hex-words/a.hexwords', False),
+            ('src/dictation/cleanup/v2/fixtures/a.json', False),
+            ('ios/HEXMobile/App.swift', True),
+            ('ios/project.yml', True),
+            ('ios/unknown-config.xcconfig', True),
+            ('.github/typr/app.json', True),
+            ('README.md', False),
+            ('ios/docs/keyboard.md', False),
+            ('src/main.rs', False),
+            ('android/app/src/Main.kt', False),
+            ('site/index.html', False),
+            ('.github/typr/build.sh', False),
         ):
             base = self.git('rev-parse', 'HEAD')
             self.change(path, 'routing change')
             self.commit()
             with self.subTest(path=path):
                 outputs = self.decide(base)
-                self.assertEqual(outputs, {'test': str(tests).lower(),
-                                          'build': str(build).lower(),
-                                          'sign': 'testflight' if build else '',
-                                          'tests': lane})
-                self.assertEqual(condition('test', changed=outputs['build'],
-                                           test_changed=outputs['test']), tests)
+                self.assertEqual(outputs, {'build': str(build).lower(),
+                                           'sign': 'testflight' if build else ''})
                 self.assertEqual(condition('build', changed=outputs['build']), build)
 
-    def test_typr_lane_needs_every_test_input_to_be_typr_named(self):
-        base = self.git('rev-parse', 'HEAD')
-        self.change('ios/HEXShared/Typr/TyprExample.swift', 'feature')
-        self.change('ios/HEXShared/FullKeyboard/Hook.swift', 'one-line hook in upstream code')
-        self.commit()
-        self.assertEqual(self.decide(base)['tests'], 'full')
-        base = self.git('rev-parse', 'HEAD')
-        self.change('ios/HEXShared/Typr/TyprExample.swift', 'feature 2')
-        self.change('.github/typr/build.sh', 'pipeline only')
-        self.change('docs/x.md', 'docs')
-        self.commit()
-        self.assertEqual(self.decide(base)['tests'], 'typr')
-
-    def test_unfetchable_baseline_builds_and_tests_everything(self):
+    def test_unfetchable_baseline_builds(self):
         self.change('README.md', 'docs only')
         self.commit()
         outputs = self.decide('0123456789abcdef0123456789abcdef01234567')
-        self.assertEqual(outputs, {'test': 'true', 'build': 'true', 'sign': 'testflight',
-                                   'tests': 'full'})
+        self.assertEqual(outputs, {'build': 'true', 'sign': 'testflight'})
 
     def test_explicit_distributions_ignore_unchanged_baseline(self):
         base = self.git('rev-parse', 'HEAD')
-        for distribution, sign in (('simulator', ''), ('testflight', 'testflight'),
-                                   ('signed-only', 'signed-only')):
+        for distribution in ('testflight', 'signed-only'):
             with self.subTest(distribution=distribution):
                 self.assertEqual(self.decide(base, 'workflow_dispatch', distribution),
-                                 {'test': 'true', 'build': 'true', 'sign': sign, 'tests': 'full'})
+                                 {'build': 'true', 'sign': distribution})
+
+
+class SupersededTests(unittest.TestCase):
+    setUp = test_fingerprint.FingerprintTests.setUp
+    git = test_fingerprint.FingerprintTests.git
+    change = test_fingerprint.FingerprintTests.change
+    commit = test_fingerprint.FingerprintTests.commit
+    fingerprint = test_fingerprint.FingerprintTests.fingerprint
+
+    def superseded(self, path=None, remote=None):
+        self.git('checkout', '-qB', 'dev')
+        for name in ('fingerprint.sh', 'superseded.sh'):
+            self.change(f'.github/typr/{name}', (SCRIPTS / name).read_text())
+        self.commit()
+        self.git('checkout', '-q', '--detach')
+        if path:
+            self.git('checkout', '-q', 'dev')
+            self.change(path, 'newer push')
+            self.commit()
+            self.git('checkout', '-q', '--detach', 'HEAD~1')
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'output'
+            output.touch()
+            run = subprocess.run(['bash', '.github/typr/superseded.sh', remote or str(self.root)], cwd=self.root,
+                                 env=dict(os.environ, GITHUB_OUTPUT=str(output),
+                                          GITHUB_STEP_SUMMARY=str(Path(tmp) / 'summary')),
+                                 capture_output=True, text=True)
+            return run.returncode, output.read_text()
+
+    def test_a_newer_push_with_app_changes_replaces_this_build(self):
+        self.assertEqual(self.superseded('ios/HEXMobile/App.swift'), (0, 'superseded=true\n'))
+
+    def test_the_newest_push_builds(self):
+        self.assertEqual(self.superseded(), (0, ''))
+
+    def test_a_newer_push_that_builds_nothing_keeps_this_build(self):
+        self.assertEqual(self.superseded('ios/HEXMobileTests/Example.swift'), (0, ''))
+
+    def test_an_unreachable_remote_never_drops_the_build(self):
+        status, output = self.superseded(remote=str(self.root / 'missing'))
+        self.assertNotEqual(status, 0)
+        self.assertEqual(output, '')
 
 
 class SignedOnlyTests(unittest.TestCase):
@@ -109,6 +135,7 @@ class SignedOnlyTests(unittest.TestCase):
         self.assertEqual(self.run_decide('refs/heads/feature/x', 'signed-only').returncode, 0)
         self.assertNotEqual(self.run_decide('refs/heads/feature/x', 'testflight').returncode, 0)
         self.assertNotEqual(self.run_decide('refs/heads/dev', 'bogus').returncode, 0)
+        self.assertNotEqual(self.run_decide('refs/heads/dev', 'simulator').returncode, 0)
 
 
 if __name__ == '__main__':

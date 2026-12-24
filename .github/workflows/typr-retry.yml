@@ -3,7 +3,7 @@ run-name: "Runner retry · ${{ github.event.workflow_run.head_branch }} · attem
 
 on:
   workflow_run:
-    workflows: ["TestFlight", "Simulator tests"]
+    workflows: ["TestFlight"]
     types: [completed]
 
 permissions:
@@ -19,8 +19,7 @@ jobs:
       github.event.workflow_run.conclusion == 'failure'
       && github.event.workflow_run.repository.full_name == github.repository
       && github.event.workflow_run.head_repository.full_name == github.repository
-      && (github.event.workflow_run.path == '.github/workflows/typr-ci.yml'
-          || github.event.workflow_run.path == '.github/workflows/typr-simulator.yml')
+      && github.event.workflow_run.path == '.github/workflows/typr-ci.yml'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

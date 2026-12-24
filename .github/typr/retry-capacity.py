@@ -6,10 +6,7 @@ import subprocess
 import time
 from urllib.parse import quote
 
-WORKFLOWS = {
-    '.github/workflows/typr-ci.yml',
-    '.github/workflows/typr-simulator.yml',
-}
+WORKFLOW = '.github/workflows/typr-ci.yml'
 DELAYS = (300, 600, 1200)
 HOSTED_MACOS_LABELS = ('macos-', 'xcode-')
 CAPACITY_ERROR = 'The job was not acquired by Runner of type hosted even after multiple attempts'
@@ -37,7 +34,7 @@ def eligible_run(run, repo):
     return (
         run['repository']['full_name'] == repo
         and (run.get('head_repository') or {}).get('full_name') == repo
-        and run['path'] in WORKFLOWS
+        and run['path'] == WORKFLOW
         and run['event'] in ('push', 'workflow_dispatch')
         and run['status'] == 'completed'
         # GitHub capacity loss produces a failed run with a cancelled job.
