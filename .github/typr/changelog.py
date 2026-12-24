@@ -6,8 +6,8 @@ Usage: changelog.py <head> <upstream> <build> <previous-record> <out-dir>
 <upstream> is upstream Hex's dev; the build's upstream base is merge-base(<head>, <upstream>).
 <previous-record> is the record.json of the last uploaded build ({"upstream": sha, "prs": [...]});
 a missing or invalid file, or one whose upstream base is not an ancestor, counts as none.
-Both sections list only changes to the iOS app's build inputs under ios/, as fingerprint.sh's
-app mode counts them (no docs, scripts or tests). Typr's overlay files (.github/typr/overlay.py,
+Both sections list only changes to the iOS app's build inputs under ios/, as fingerprint.sh
+counts them (no docs, scripts or tests). Typr's overlay files (.github/typr/overlay.py,
 app.json, AppIcon.icon, ...) are app inputs too but always land in the squashed CI group
 commit, which names every CI PR, so they can't tell which PR changed the app and don't count.
 Section "typr": Typr PRs (GH_BIN, repo GH_REPO, merged into dev) named in the Typr commits
@@ -46,7 +46,7 @@ SCHEMA = {
 
 
 def is_app_input(path):
-    """fingerprint.sh's app mode, for paths under ios/."""
+    """The same rules as fingerprint.sh, for paths under ios/."""
     if not path.startswith('ios/') or path.endswith('.md'):
         return False
     if path == 'ios/scripts/fetch-cleanup-model.sh':
