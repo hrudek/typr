@@ -1330,9 +1330,10 @@ on Dvorak. Split, the letter both halves repeat carries its digit on both. With 
 stroke longer than a key is a pull only while its whole path is one straight line down
 (`TyprRowOneNumbers.isPull`): at most 18 degrees off the vertical once lifted, bent no more than a
 thumb's arc, and ending before row 3. Any other path swipes its word, even when it shows late.
-Straight back up types the letter. No word is lost to a digit on keyboards 375 pt wide and up; at
-320 pt "ok", "uh", "ed" and "es" in English, and "ed", "ik", "ol" and "zh" in Deutsch, are such a
-line and type the digit, and "uhu" types u. A docked iPad keeps Settings › Keyboard › Key flicks and
+Straight back up types the letter. Some short swipes are such a line and type the digit: in English
+"ok" and "uh" are at risk on every phone, depending on where the finger lands, and at 320 pt "ed"
+and "es" too. In Deutsch rows 1 and 2 line up, so "ed", "ik", "ol", "zh", "ws", "rf" and "tg" type
+the digit at every width except on the split Duo. At 320 pt "uhu" types u. A docked iPad keeps Settings › Keyboard › Key flicks and
 its own rows; the floating iPad, the number pad and the dictation bar draw
 the same keys either way. Off, every key is exactly the one it was. Unit tests
 (`KeyboardLayoutTests.testIPhoneRowOneNumbersAreTheTopRowsDigitsOnly`,
