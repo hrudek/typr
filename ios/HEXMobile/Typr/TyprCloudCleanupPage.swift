@@ -134,7 +134,11 @@ struct TyprCloudCleanupPage: View {
 
     private func loadModels() async {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return }
+        guard !key.isEmpty else {
+            models = []
+            modelsFailed = false
+            return
+        }
         // Waits for the typing to stop before asking the provider.
         try? await Task.sleep(for: .milliseconds(600))
         guard !Task.isCancelled else { return }

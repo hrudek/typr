@@ -267,8 +267,7 @@ extension FullKeyboardView {
             }
         }
         hideUndo()
-        typrRewrite.start(target: engine.target, rewrite: rewrite)
-        typrVoiceLockFeedback()
+        if typrRewrite.start(target: engine.target, rewrite: rewrite) != nil { typrVoiceLockFeedback() }
     }
 
     /// Undo in the strip: true when it was Undo rewrite.

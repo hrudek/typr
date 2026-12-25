@@ -96,11 +96,6 @@ nonisolated struct TyprCloudCleaner: Sendable {
         { text in await live.cleanIfEnabled(text, style: style, source: .keyboard, since: since) ?? text }
     }
 
-    /// The cleaned text, or `text` unchanged.
-    func clean(_ text: String, provider: TyprCloudProvider, model: String, apiKey: String) async -> String {
-        await attempt(text, provider: provider, model: model, apiKey: apiKey).text
-    }
-
     /// The text to use, the provider's reply when there was one, how the attempt ended (nil
     /// when nothing was sent: an empty text or a cancelled dictation), and why it left the
     /// text as heard. A reply that lost one of the `known` words in the text is rejected.

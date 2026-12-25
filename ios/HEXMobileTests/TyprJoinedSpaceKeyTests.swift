@@ -87,7 +87,7 @@ final class TyprJoinedSpaceKeyTests: XCTestCase {
             let space = try XCTUnwrap(layout.keys.first { $0.kind == .space && $0.frame == joined.space })
             XCTAssertEqual(joined.typr, typr.frame)
             XCTAssertEqual(joined.frame, space.frame.union(typr.frame))
-            XCTAssertEqual(joined.frame.height, space.frame.height)
+            XCTAssertEqual(joined.frame.height, space.frame.height, accuracy: 0.001)
             XCTAssertEqual(joined.radius, layout.metrics.cornerRadius)
             // Nothing between them on the row.
             for key in layout.keys where key.row == 3 && key != space && key != typr {

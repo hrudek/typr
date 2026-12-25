@@ -168,43 +168,11 @@ final class TyprCloudCleanupTests: XCTestCase {
 
     // MARK: Cleaning
 
-    func testCleansWithAcceptedReply() async {
-        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("Please send the report to Anna.")))
-        let cleaned = await cleaner.clean("please send the report to anna", provider: .anthropic, model: "m", apiKey: "k")
-        XCTAssertEqual(cleaned, "Please send the report to Anna.")
-    }
-
-    func testCleansGermanSelfCorrection() async {
-        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.chatReply("<transcript>\nIch treffe dich am Mittwoch.\n</transcript>")))
-        let cleaned = await cleaner.clean("ich treffe dich am dienstag nein warte mittwoch", provider: .deepSeek, model: "m", apiKey: "k")
-        XCTAssertEqual(cleaned, "Ich treffe dich am Mittwoch.")
-    }
-
-    func testKeepsTextWhenGuardRejectsReply() async {
-        let cleaner = TyprCloudCleaner(send: Self.replying(200, Self.chatReply("Sure, I can send the report to Anna.")))
-        let text = "can you send the report to anna"
-        let cleaned = await cleaner.clean(text, provider: .openAI, model: "m", apiKey: "k")
-        XCTAssertEqual(cleaned, text)
-    }
-
-    func testKeepsTextOnErrors() async {
-        let text = "please send the report to anna"
-        let failing = TyprCloudCleaner(send: { _ in throw URLError(.notConnectedToInternet) })
-        let failed = await failing.clean(text, provider: .anthropic, model: "m", apiKey: "k")
-        XCTAssertEqual(failed, text)
-        let unauthorized = TyprCloudCleaner(send: Self.replying(401, #"{"error":{"message":"invalid x-api-key"}}"#))
-        let rejected = await unauthorized.clean(text, provider: .anthropic, model: "m", apiKey: "k")
-        XCTAssertEqual(rejected, text)
-    }
-
-    func testKeepsTextWhenTheProviderIsTooSlow() async {
-        let reply = Data(Self.anthropicReply("Too late.").utf8)
-        let slow = TyprCloudCleaner(send: { request in
-            try await Task.sleep(for: .seconds(5))
-            return (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        }, budget: .milliseconds(100))
-        let cleaned = await slow.clean("too late", provider: .anthropic, model: "m", apiKey: "k")
-        XCTAssertEqual(cleaned, "too late")
+    func testAttemptUnwrapsAnEchoedTranscriptTag() async {
+        let cleaned = await TyprCloudCleaner(send: Self.replying(200, Self.chatReply("<transcript>\nIch treffe dich am Mittwoch.\n</transcript>")))
+            .attempt("ich treffe dich am dienstag nein warte mittwoch", provider: .deepSeek, model: "m", apiKey: "k")
+        XCTAssertEqual(cleaned.outcome, .applied)
+        XCTAssertEqual(cleaned.text, "Ich treffe dich am Mittwoch.")
     }
 
     func testCleanIfEnabledRunsOnlyWhenOnWithAKey() async {
@@ -261,6 +229,12 @@ final class TyprCloudCleanupTests: XCTestCase {
         XCTAssertEqual(unauthorized.outcome, .failed("HTTP 401: invalid x-api-key"))
         XCTAssertEqual(unauthorized.text, text)
 
+        let offlineError = URLError(.notConnectedToInternet)
+        let offline = await TyprCloudCleaner(send: { _ in throw offlineError })
+            .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
+        XCTAssertEqual(offline.outcome, .failed(offlineError.localizedDescription))
+        XCTAssertEqual(offline.text, text)
+
         let cutOff = await TyprCloudCleaner(send: Self.replying(200, Self.anthropicReply("Please", stop: "max_tokens")))
             .attempt(text, provider: .anthropic, model: "m", apiKey: "k")
         XCTAssertEqual(cutOff.outcome, .failed("Reply ended with max_tokens"))
@@ -271,6 +245,7 @@ final class TyprCloudCleanupTests: XCTestCase {
             return (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }, budget: .milliseconds(100)).attempt(text, provider: .anthropic, model: "m", apiKey: "k")
         XCTAssertEqual(slow.outcome, .timedOut)
+        XCTAssertEqual(slow.text, text)
     }
 
     func testCleanIfEnabledLogsTheCleanup() async throws {

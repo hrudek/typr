@@ -7,19 +7,14 @@ import CoreGraphics
 /// row runs short, those keys narrow first, down to `minimumExtraKeys`, so the space bar keeps
 /// `minimumSpaceKeys`. One rule for every field, page, language and layout builder.
 nonisolated enum TyprJoinedBottomRow {
-    /// The joined unit's space bar, in letter keys: the unit is never narrower than
-    /// `minimumUnitWidth` while the field's keys can still give way.
+    /// The joined unit's space bar, in letter keys: it is never narrower than this while the
+    /// field's keys can still give way.
     static let minimumSpaceKeys: CGFloat = 1.5
     /// How narrow a field key (`.`, `/`, `@`) may get to keep the space bar's minimum, in letter keys.
     static let minimumExtraKeys: CGFloat = 0.75
 
     nonisolated(unsafe) static var enabledOverride: Bool?
     static var isEnabled: Bool { enabledOverride ?? TyprSettings.shared.joinedSpaceKey }
-
-    /// The narrowest the joined unit gets while the field's keys can still narrow.
-    static func minimumUnitWidth(keyWidth: CGFloat, gap: CGFloat, typrWidth: CGFloat) -> CGFloat {
-        minimumSpaceKeys * keyWidth + gap + typrWidth
-    }
 
     /// `row`'s frames with the Typr key moved right beside the space bar on its left and the
     /// typed keys between or after them placed after it; nil when nothing moves (off, no Typr

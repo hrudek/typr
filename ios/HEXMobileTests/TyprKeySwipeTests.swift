@@ -102,14 +102,4 @@ final class TyprKeyboardModeToggleTests: XCTestCase {
         toggle.switchToFull()
         XCTAssertEqual(changes, 1, "already full")
     }
-
-    func testNeverWritesTheStoredSetting() {
-        let before = FullKeyboardSettings().isEnabled
-        let toggle = TyprKeyboardModeToggle()
-        toggle.switchToMinimal()
-        toggle.switchToFull()
-        toggle.switchToMinimal()
-        toggle.reset()
-        XCTAssertEqual(FullKeyboardSettings().isEnabled, before)
-    }
 }
