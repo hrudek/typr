@@ -14,7 +14,6 @@ class ReviewWorkflowTest(unittest.TestCase):
         self.assertIn('cancel-in-progress: true', SOURCE)
 
     def test_only_same_repository_prs_without_branch_exclusions(self):
-        self.assertIn('github.event.pull_request.head.repo.full_name == github.repository', SOURCE)
         self.assertIn("if: github.event.pull_request.head.repo.full_name == github.repository", SOURCE)
 
     def test_reviewer_reads_only(self):

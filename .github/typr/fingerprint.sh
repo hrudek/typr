@@ -9,7 +9,6 @@ git -C "$1" ls-tree -rz "$2" -- ios "${overlay[@]}" \
       case "$path" in
         *.md|ios/docs/*|ios/benchmark/*|ios/ci_scripts/*|ios/appstoreconnect.json|ios/ExportOptions.plist) continue ;;
         ios/HEXMobileTests/*) continue ;;
-        ios/scripts/fetch-cleanup-model.sh) ;;
         ios/scripts/*) continue ;;
       esac
       printf '%s\0' "$entry"

@@ -78,7 +78,6 @@ class ConfigTests(unittest.TestCase):
         args, summary = self.run_build_sh(6, 1)
         self.assertIn('CURRENT_PROJECT_VERSION=1006', args)
         self.assertIn('Build number 1006', summary)
-        self.assertGreater((1006,), (1005, 1))
         self.assertIn('CURRENT_PROJECT_VERSION=1006', self.run_build_sh(6, 2)[0])
         self.assertIn('CURRENT_PROJECT_VERSION=1007', self.run_build_sh(7, 1)[0])
 
