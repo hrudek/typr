@@ -767,6 +767,17 @@ final class TyprRewriteControllerTests: XCTestCase {
         XCTAssertFalse(sent)
     }
 
+    func testARefusedRewriteGivesNoSuccessHaptic() {
+        let field = TyprRewriteField("hunter2")
+        field.isSecureTextEntry = true
+        let view = FullKeyboardView(model: KeyboardViewModel(), target: field)
+        var haptics = 0
+        view.allowsHaptics = { haptics += 1; return false }
+        view.typrStartRewrite()
+        XCTAssertEqual(view.typrRewrite.notice?.detail, TyprRewrite.Message.secureField)
+        XCTAssertEqual(haptics, 0)
+    }
+
     func testTypingForgetsUndo() async {
         let field = TyprRewriteField("Um, text.")
         let controller = TyprRewriteController()
