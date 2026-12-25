@@ -17,6 +17,10 @@ TESTS = 'HEXMobileTests'
 # Settings lists the keyboard under the extension's display name, which is the app name
 # (overlay.py), so text telling users which keyboard to pick says that name.
 KEYBOARD_NAME = re.compile(r'(?<!Warm )Hex Keyboard')
+CODE_TEXT = re.compile(r'[^/"#()]+')
+STRING_OPENING = re.compile(r'(#*)("""|")')
+COMMENT_MARK = re.compile(r'/\*|\*/')
+STRING_TEXT = re.compile(r'[^"\\]+')
 ANCHORS = ('Hex key', 'Open Hex', 'Dictate with Hex', 'Hex Keyboard', "Hex couldn't start the microphone. Try again.")
 
 
@@ -49,15 +53,18 @@ def swift_literals(source, rewrite):
     def code(i, in_interpolation):
         depth = 0
         while i < n:
-            if source.startswith('//', i):
+            if plain := CODE_TEXT.match(source, i):
+                out.append(plain[0])
+                i = plain.end()
+            elif source.startswith('//', i):
                 end = source.find('\n', i)
                 end = n if end < 0 else end
                 out.append(source[i:end])
                 i = end
             elif source.startswith('/*', i):
                 i = comment(i)
-            elif source[i] == '"' or (source[i] == '#' and re.match(r'#+"', source[i:i + 64])):
-                i = string(i)
+            elif opening := STRING_OPENING.match(source, i):
+                i = string(opening)
             elif source[i] == '(':
                 depth += 1
                 out.append('(')
@@ -72,27 +79,21 @@ def swift_literals(source, rewrite):
         return i
 
     def comment(i):
-        depth, start = 0, i
-        while i < n:
-            if source.startswith('/*', i):
-                depth, i = depth + 1, i + 2
-            elif source.startswith('*/', i):
-                depth, i = depth - 1, i + 2
-                if depth == 0:
-                    break
-            else:
-                i += 1
-        out.append(source[start:i])
-        return i
+        depth, end = 0, n
+        for mark in COMMENT_MARK.finditer(source, i):
+            depth += 1 if mark[0] == '/*' else -1
+            if depth == 0:
+                end = mark.end()
+                break
+        out.append(source[i:end])
+        return end
 
-    def string(i):
-        hashes = len(source[i:]) - len(source[i:].lstrip('#'))
-        quotes = '"""' if source.startswith('"""', i + hashes) else '"'
-        opening = '#' * hashes + quotes
-        closing = quotes + '#' * hashes
-        escape = '\\' + '#' * hashes
-        out.append(opening)
-        i += len(opening)
+    def string(opening):
+        hashes, quotes = opening.groups()
+        closing = quotes + hashes
+        escape = '\\' + hashes
+        out.append(opening[0])
+        i = opening.end()
         segment = []
 
         def flush():
@@ -102,11 +103,14 @@ def swift_literals(source, rewrite):
             segment.clear()
 
         while i < n:
-            if source.startswith(closing, i):
+            if plain := STRING_TEXT.match(source, i):
+                segment.append(plain[0])
+                i = plain.end()
+            elif source.startswith(closing, i):
                 flush()
                 out.append(closing)
                 return i + len(closing)
-            if source.startswith(escape + '(', i):
+            elif source.startswith(escape + '(', i):
                 flush()
                 out.append(escape + '(')
                 i = code(i + len(escape) + 1, True)

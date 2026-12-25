@@ -6,8 +6,6 @@ python3 "$here/overlay.py" "$root"
 cd "$root/ios"
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen --version
-# Upstream fetched the keyboard's cleanup model at build time until hex #3435 (now runtime).
-[[ ! -f scripts/fetch-cleanup-model.sh ]] || sh scripts/fetch-cleanup-model.sh
 xcodegen generate
 pins=HEXMobile.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 mkdir -p "$pins"

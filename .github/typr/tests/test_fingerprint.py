@@ -18,7 +18,7 @@ NO_BUILD = ('src/main.rs', 'Cargo.toml', 'Cargo.lock', 'android/app/build.gradle
 BUILD = ('ios/HEXMobile/App.swift', 'ios/project.yml', 'ios/Package.resolved',
          'ios/HEXKeyboard/Info.plist', 'ios/HEXShared/Words.bin', 'ios/HEXWidgets/W.swift',
          'ios/HEXActivity/A.swift', 'ios/HEXMobile/Typr/TyprSettings.swift',
-         'ios/scripts/fetch-cleanup-model.sh', 'ios/unknown.xcconfig',
+         'ios/unknown.xcconfig',
          '.github/typr/app.json', '.github/typr/overlay.py', '.github/typr/rebrand.py',
          '.github/typr/wordmark.py', '.github/typr/wordmark/TyprWordmark.imageset/Contents.json',
          '.github/typr/mark.py', '.github/typr/mark/TyprMark.swift',

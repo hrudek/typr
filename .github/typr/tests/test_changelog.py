@@ -44,7 +44,7 @@ class Changelog(unittest.TestCase):
         self.commit('android: privacy page (#2843)', {'android/a.kt': 'a\n'}, days=2)
         self.commit('docs only (#2801)', {'ios/docs/x.md': 'd\n', 'ios/README.md': 'r\n'}, days=2)
         self.commit('tests only (#2802)', {'ios/HEXMobileTests/T.swift': 't\n'}, days=2)
-        self.commit('fetch the cleanup model (#2803)', {'ios/scripts/fetch-cleanup-model.sh': 's\n'},
+        self.commit('Faster dictation start (#2803)', {'ios/HEXKeyboard/d.swift': 's\n'},
                     days=2)
         self.commit('Rewrite: retry a model (#2849) (#2850)', {'ios/HEXShared/b.swift': 'b\n'},
                     days=1)
@@ -113,7 +113,7 @@ class Changelog(unittest.TestCase):
         self.assertEqual(self.items(changelog), {
             'typr': [('#9', 'draw the Mechanical design on the number pad')],
             'hex': [('hex#2850', 'Rewrite: retry a model'),
-                    ('hex#2803', 'fetch the cleanup model'),
+                    ('hex#2803', 'Faster dictation start'),
                     ('hex#2742', 'iOS keyboard: Dutch layout')]})
         self.assertEqual([s['title'] for s in changelog['sections']], ['Typr', 'Von Hex'])
         record = json.loads((self.out / 'record.json').read_text())
@@ -127,7 +127,7 @@ class Changelog(unittest.TestCase):
         self.assertEqual(self.items(changelog), {
             'typr': [('#9', 'draw the Mechanical design on the number pad')],
             'hex': [('hex#2850', 'Rewrite: retry a model'),
-                    ('hex#2803', 'fetch the cleanup model')]})
+                    ('hex#2803', 'Faster dictation start')]})
 
     def test_records_older_than_the_window_still_bound_the_range(self):
         self.record(self.old, [2])

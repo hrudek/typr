@@ -2,7 +2,7 @@
 
 Builds upstream Hex's `ios/` as Typr. Nothing here changes upstream files in Git:
 `prepare.sh` runs `overlay.py` (identity, icon, no Bellhop feedback key, `wordmark.py`,
-`mark.py`, `rebrand.py`), upstream's cleanup model fetch and `xcodegen` on the CI checkout.
+`mark.py`, `rebrand.py`) and `xcodegen` on the CI checkout.
 
 ```text
 Checks (typr-checks.yml): script tests, ShellCheck, actionlint; scope + labels on PRs
@@ -43,7 +43,7 @@ Upstream sync (typr-sync.yml): dispatched daily at 04:00 Europe/Berlin by a T3 C
   `issues: write`, holds no deploy key and cannot fail the sync.
 
 - **Changelog** (`changelog.py`): a Linux job writes `TyprChangelog.json` (German bullets
-  by Claude Haiku in `typr-agent`; plain titles without token, on a timeout or bad output) and
+  by Claude Sonnet in `typr-agent`; plain titles without token, on a timeout or bad output) and
   the archive job copies it to `ios/HEXMobile/Typr/`, so it is bundled but never committed.
   "Typr": dev PRs named in the Typr commits and not in the last record, without CI-only PRs or
   ci/test/docs/chore titles. "Von Hex": upstream commits since the last record's upstream

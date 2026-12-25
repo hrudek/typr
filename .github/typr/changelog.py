@@ -49,8 +49,6 @@ def is_app_input(path):
     """The same rules as fingerprint.sh, for paths under ios/."""
     if not path.startswith('ios/') or path.endswith('.md'):
         return False
-    if path == 'ios/scripts/fetch-cleanup-model.sh':
-        return True
     return not path.startswith(('ios/docs/', 'ios/benchmark/', 'ios/ci_scripts/', 'ios/scripts/',
                                 'ios/HEXMobileTests/', 'ios/appstoreconnect.json',
                                 'ios/ExportOptions.plist'))
