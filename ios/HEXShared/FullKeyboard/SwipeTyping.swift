@@ -151,7 +151,7 @@ final class SwipeTyping {
     }
 
     /// True when the touch is a swipe (now or already): the plane leaves it to this.
-    func moved(id: Int, to point: CGPoint, time: TimeInterval? = nil) -> Bool {
+    func moved(id: Int, to point: CGPoint, time: TimeInterval? = nil, lifted: Bool = false) -> Bool {
         if var swipe = active, swipe.id == id {
             swipe.stroke.add(point, at: time ?? clock())
             active = swipe
@@ -170,10 +170,10 @@ final class SwipeTyping {
             pending[id] = nil
             return false
         }
-        let promotionThreshold = stroke.wasMidWord ? threshold * 1.65 : threshold
+        let promotionThreshold = stroke.wasMidWord ? threshold * 1.65 : lifted ? min(threshold, engine.layout.typrRowPitch) : threshold
         guard let first = stroke.points.first, hypot(point.x - first.x, point.y - first.y) > promotionThreshold,
               !touch.committed, engine.activeAccentMenu == nil,
-              !engine.layout.typrKeepsPull(touch, at: point), engine.allowsSwipes else { return false }
+              !engine.layout.typrKeepsPull(touch, along: stroke.points, lifted: lifted), engine.allowsSwipes else { return false }
         pending[id] = nil
         syncWords()
         engine.beginSwipe(touchID: id)

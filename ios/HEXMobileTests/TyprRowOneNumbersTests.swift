@@ -30,6 +30,7 @@ final class TyprRowOneNumbersTests: XCTestCase {
     private let stages = [
         Stage(name: "iPhone SE", width: 320),
         Stage(name: "iPhone", width: 402),
+        Stage(name: "iPhone mini", width: 375),
         Stage(name: "Duo folded", width: 452, posture: .cover, windowInset: 7),
         Stage(name: "Duo split", width: 801, posture: .unfoldedWide, windowInset: 75),
         Stage(name: "Duo unfolded, joined", width: 801, posture: .unfoldedWide, windowInset: 75, joined: true),
@@ -49,7 +50,7 @@ final class TyprRowOneNumbersTests: XCTestCase {
             .map { ($0.character ?? "") + ($0.flick ?? "") }
     }
 
-    private func keyboard(_ stage: Stage, swipes: Bool = false) throws -> (FixtureTextTarget, KeyboardKeyPlaneView) {
+    private func keyboard(_ stage: Stage, _ language: KeyboardLanguage = .german, swipes: Bool = false) throws -> (FixtureTextTarget, KeyboardKeyPlaneView) {
         let field = FixtureTextTarget(text: "")
         field.autocapitalizationType = UITextAutocapitalizationType.none
         let engine = FullKeyboardEngine(
@@ -60,18 +61,22 @@ final class TyprRowOneNumbersTests: XCTestCase {
         engine.posture = stage.posture
         engine.windowInset = stage.windowInset
         engine.joinsUnfoldedKeyboard = stage.joined
-        engine.language = .german
+        engine.language = language
         engine.configureForField()
         let plane = KeyboardKeyPlaneView(engine: engine)
         plane.frame = CGRect(x: 0, y: 0, width: stage.width, height: engine.layout.totalHeight)
         if swipes {
-            plane.swipe = SwipeTyping(engine: engine, model: try XCTUnwrap(TypingDecoderModel.bundled("de")))
+            plane.swipe = SwipeTyping(engine: engine, model: try XCTUnwrap(TypingDecoderModel.bundled(language.rawValue)))
         }
         return (field, plane)
     }
 
     private func touch(_ points: [CGPoint], liftAt lift: CGPoint? = nil, on plane: KeyboardKeyPlaneView) {
-        func sample(_ point: CGPoint) -> TypingLogTouchSample { TypingLogTouchSample(point: point, timestamp: 0) }
+        var time: TimeInterval = 0
+        func sample(_ point: CGPoint) -> TypingLogTouchSample {
+            time += 0.008
+            return TypingLogTouchSample(point: point, timestamp: time)
+        }
         plane.began(id: 1, sample: sample(points[0]))
         for point in points.dropFirst() { plane.moved(id: 1, sample: sample(point)) }
         plane.ended(id: 1, sample: sample(lift ?? points[points.count - 1]))
@@ -126,7 +131,7 @@ final class TyprRowOneNumbersTests: XCTestCase {
         let pad = KeyboardLayout(width: 744, language: .german, pad: .docked(.mini))
         KeyboardFlicks.onPhone = false
         XCTAssertEqual(pad.keys, KeyboardLayout(width: 744, language: .german, pad: .docked(.mini)).keys)
-        XCTAssertTrue(layout(stages[3], .german).keys.allSatisfy { $0.flick == nil }, "off")
+        XCTAssertTrue(layout(stages[4], .german).keys.allSatisfy { $0.flick == nil }, "off")
     }
 
     func testAKeyboardViewBuiltBeforeAnotherOneTurnedTheSettingOnCatchesUp() throws {
@@ -195,15 +200,74 @@ final class TyprRowOneNumbersTests: XCTestCase {
         }
     }
 
-    func testSwipesFromRowOneStillTypeTheirWord() throws {
-        for word in ["und", "in", "ist", "oder", "zum", "im", "es", "wir", "immer", "unser", "tag"] {
-            KeyboardFlicks.onPhone = false
-            let (plain, plainPlane) = try keyboard(stages[1], swipes: true)
-            touch(SwipePath.through(word, keys: plainPlane.engine.swipeKeys), on: plainPlane)
-            KeyboardFlicks.onPhone = true
-            let (field, plane) = try keyboard(stages[1], swipes: true)
+    private static let words: [KeyboardLanguage: [String]] = [
+        .german: """
+        es er ist in im ihr ich ihm ihn und um uns unter unser immer oder ob ohne oft wir was wer wie wo wenn \
+        warum war waren wird werden will tag tun tut teil rot rede reden reise ruf erde erst etwas essen \
+        eine einen zu zum zur zeit zehn zwei zug quer platz post ok wasser weg weil welt wetter ende eis uhu
+        """.split(separator: " ").map(String.init),
+        .english: """
+        it is in i'm if into its the to that this they then time too two we was were with what when who why \
+        will want red read real right run rest ride ok on one or our of off old only open up us use used \
+        under until you your yes yet eat easy each even ever end every put play people place point quite uh
+        """.split(separator: " ").map(String.init),
+    ]
+
+    /// On the narrowest keys these are a straight line down to the next row, or down and back up.
+    private static let pulledWords = ["iPhone SE english": ["ok", "uh"], "iPhone SE german": ["uhu"]]
+
+    private func swiped(_ stage: Stage, _ language: KeyboardLanguage, digits: Bool) throws -> [String] {
+        KeyboardFlicks.onPhone = digits
+        let (field, plane) = try keyboard(stage, language, swipes: true)
+        return try XCTUnwrap(Self.words[language]).map { word in
+            clear(field, plane)
             touch(SwipePath.through(word, keys: plane.engine.swipeKeys), on: plane)
-            XCTAssertEqual(field.text, plain.text, word)
+            return field.text
+        }
+    }
+
+    func testSwipesFromRowOneStillTypeTheirWord() throws {
+        for stage in stages {
+            for language in [KeyboardLanguage.german, .english] {
+                let words = try XCTUnwrap(Self.words[language])
+                let off = try swiped(stage, language, digits: false)
+                let on = try swiped(stage, language, digits: true)
+                let lost = words.indices.filter {
+                    let right = on[$0].lowercased() == words[$0]
+                    return !right && (off[$0].lowercased() == words[$0] || on[$0].contains(where: \.isNumber))
+                }
+                XCTAssertEqual(lost.map { words[$0] }, Self.pulledWords["\(stage.name) \(language)"] ?? [], "\(stage.name), \(language): \(lost.map { on[$0] })")
+            }
+        }
+    }
+
+    func testSlantedAndCurvedPullsTypeTheDigit() throws {
+        for stage in stages {
+            for language in [KeyboardLanguage.german, .english] {
+                let (field, plane) = try keyboard(stage, language, swipes: true)
+                var missed: [String] = []
+                for key in plane.engine.layout.keys where key.row == 0 && key.flick != nil {
+                    for length: CGFloat in [20, 45, 75] {
+                        for degrees: CGFloat in [-15, 0, 15] {
+                            for bend: CGFloat in [-0.08, 0, 0.08] {
+                                for steps in [2, 6] {
+                                    let points = (0...steps).map { step -> CGPoint in
+                                        let t = CGFloat(step) / CGFloat(steps)
+                                        let dx = length * (tan(degrees * .pi / 180) * t + 4 * bend * t * (1 - t))
+                                        return CGPoint(x: key.frame.midX + dx, y: key.frame.midY + length * t)
+                                    }
+                                    clear(field, plane)
+                                    touch(points, on: plane)
+                                    if field.text != key.flick {
+                                        missed.append("\(key.label) \(length) pt, \(degrees)°, bend \(bend), \(steps) steps: \(field.text)")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                XCTAssertEqual(missed, [], "\(stage.name), \(language)")
+            }
         }
     }
 

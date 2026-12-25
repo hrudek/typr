@@ -783,6 +783,7 @@ final class KeyboardKeyPlaneView: UIView {
 
     func ended(id: Int, sample: TypingLogTouchSample) {
         cancelAccentTimer(for: id)
+        typrLift(id: id, sample: sample)
         if let swipe, swipe.owns(id) {
             typingLog?.touch(.ended, id: id, sample: sample, key: nil, under: engine.layout.hitTest(sample.point))
             swipe.ended(id: id, at: sample.point, time: sample.timestamp)
