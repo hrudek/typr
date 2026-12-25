@@ -147,26 +147,57 @@ nonisolated enum TyprRewriteGuard {
         return nil
     }
 
-    /// Each number's digits, sorted: "1,000" and "1000" are the same number, and sentences may
-    /// move, but no digit may come or go.
+    /// Every number, sorted, since sentences may move. Thousands separators don't count and a
+    /// decimal comma equals a decimal point: "1,000" is "1000" and "2,5" is "2.5", but not "25".
     static func numbers(in text: String) -> [String] {
         var found: [String] = []
-        var current = ""
-        var pendingSeparator = false
+        var groups: [String] = []
+        var separators: [Character] = []
+        var pendingSeparator: Character?
+        func finish() {
+            if !groups.isEmpty { found.append(normalized(groups, separators: separators)) }
+            groups = []
+            separators = []
+            pendingSeparator = nil
+        }
         for character in text {
             if character.isASCII, character.isNumber {
-                current.append(character)
-                pendingSeparator = false
-            } else if !current.isEmpty, !pendingSeparator, [",", ".", "'", "\u{202F}"].contains(character) {
-                pendingSeparator = true
+                if let separator = pendingSeparator {
+                    separators.append(separator)
+                    groups.append("")
+                    pendingSeparator = nil
+                } else if groups.isEmpty {
+                    groups.append("")
+                }
+                groups[groups.count - 1].append(character)
+            } else if !groups.isEmpty, pendingSeparator == nil, [",", ".", "'", "\u{202F}"].contains(character) {
+                pendingSeparator = character
             } else {
-                if !current.isEmpty { found.append(current) }
-                current = ""
-                pendingSeparator = false
+                finish()
             }
         }
-        if !current.isEmpty { found.append(current) }
+        finish()
         return found.sorted()
+    }
+
+    /// The digit groups as one number: thousands joined, the decimals after a point. Dates,
+    /// versions and lists ("24.12.2026", "1,2,3") keep every group apart.
+    private static func normalized(_ groups: [String], separators: [Character]) -> String {
+        if isThousands(groups, separators: separators) { return groups.joined() }
+        let whole = groups.dropLast(), wholeSeparators = separators.dropLast()
+        if let last = separators.last, !wholeSeparators.contains(last),
+           isThousands(Array(whole), separators: Array(wholeSeparators)) {
+            return whole.joined() + "." + groups[groups.count - 1]
+        }
+        return groups.joined(separator: ".")
+    }
+
+    /// Whether every separator is a thousands separator, as in "1.000.000" but not "0.125".
+    private static func isThousands(_ groups: [String], separators: [Character]) -> Bool {
+        guard groups.count > 1 else { return true }
+        return Set(separators).count == 1
+            && groups[0].count <= 3 && !groups[0].hasPrefix("0")
+            && groups.dropFirst().allSatisfy { $0.count == 3 }
     }
 
     /// Every link and e-mail address, exactly as written, sorted.

@@ -528,9 +528,25 @@ final class TyprRewriteTests: XCTestCase {
         XCTAssertEqual(Set(lines).count, lines.count, "each guard says what it caught")
     }
 
-    func testNumbersIgnoreSeparatorsButNotDigits() {
-        XCTAssertEqual(TyprRewriteGuard.numbers(in: "1,000 and 2.5"), TyprRewriteGuard.numbers(in: "2,5 and 1000"))
-        XCTAssertNotEqual(TyprRewriteGuard.numbers(in: "1,000"), TyprRewriteGuard.numbers(in: "100"))
+    func testNumbersMayBeReformattedButNotChanged() {
+        func rejection(_ before: String, _ after: String) -> TyprRewriteGuard.Rejection? {
+            TyprRewriteGuard.rejection(original: "Also, um, take \(before) today.", rewritten: "Take \(after) today.")
+        }
+        for (before, after) in [
+            ("2.5 mg", "25 mg"), ("2,5 mg", "25 mg"), ("25 mg", "2,5 mg"), ("0.125 mg", "0125 mg"),
+            ("1,000.50", "100050"), ("1.000,50", "1.000.50"), ("1,000", "100"), ("12.50", "1.250"),
+            ("version 1.2.3", "version 12.3"), ("24.12.2026", "2412.2026"), ("9.30", "930"), ("1,2,3", "123"),
+        ] {
+            XCTAssertEqual(rejection(before, after), .number, "\(before) to \(after)")
+        }
+        for (before, after) in [
+            ("1.000", "1,000"), ("1,000", "1000"), ("1000", "1.000"), ("1'000", "1\u{202F}000"), ("1,000,000", "1.000.000"),
+            ("2.5 mg", "2,5 mg"), ("0,125", "0.125"), ("1.000,50", "1,000.50"), ("1.000,50", "1000,50"), ("1234.567", "1,234.567"),
+            ("24.12.2026", "24.12.2026"), ("14:30", "14:30"), ("9.30", "9.30"), ("version 1.2.3", "version 1.2.3"),
+            ("1,2,3", "1,2,3"), ("1, 2, 3", "1, 2 and 3"), ("4 May 2026, 3 pills", "3 pills on 4 May 2026"),
+        ] {
+            XCTAssertNil(rejection(before, after), "\(before) to \(after)")
+        }
     }
 
     // MARK: Provider
