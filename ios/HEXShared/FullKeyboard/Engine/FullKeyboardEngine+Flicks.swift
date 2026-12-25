@@ -30,7 +30,7 @@ extension FullKeyboardEngine {
     /// slide from 123 does: a mark after a word corrects it, a digit is just a digit). False
     /// otherwise, and the letter goes in.
     func commitFlick(_ touch: ActiveTouch) -> Bool {
-        guard let progress = touch.flick, progress >= KeyboardFlicks.commitProgress, let character = touch.key.flick else { return false }
+        guard let progress = layout.typrPull(touch), progress >= KeyboardFlicks.commitProgress, let character = touch.key.flick else { return false }
         typingLog?.ui("flick", [TypingLogField("key", .string(touch.key.label)), TypingLogField("chosen", .string(character))])
         if dropsSuggestionSpace(before: character) || !correctWord(endingWith: character) {
             insert(character, source: "flick")

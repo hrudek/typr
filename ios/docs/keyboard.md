@@ -1311,11 +1311,11 @@ targets, and no physical iPhone run checks it.
 
 Off by default
 (`experiments.rowOneNumbers`, App Group). With it on, an iPhone's top-row letters carry 1 to
-0, in their columns (q 1 … p 0), upright only (the phone's turned keys are 32 pt, too short for a label and its
+0, in their columns (q 1 … p 0), upright only, on the Duo folded and unfolded too (the phone's turned keys are 32 pt, too short for a label and its
 digit), with nothing on rows 2 and 3 and nothing on the 123 and #+= pages: the digits only, where a docked iPad's key flicks carry symbols too. A finger that
 goes down on a top-row letter and then more down than across starts a flick
-(`FullKeyboardEngine.moveFlick`): the touch keeps its key (no slide onto the row below, no
-swipe) and its pull is tracked, 8 pt to start, 18 pt more to the middle. Letting go at or
+(`FullKeyboardEngine.moveFlick`): the touch keeps its key (no slide onto the row below; a swipe
+only when its path is no straight pull, below) and its pull is tracked, 8 pt to start, 18 pt more to the middle. Letting go at or
 past half way types the digit, which is inserted as typed (nothing corrects it) and counts as
 typing for shift and auto-capitalization; short of half way, or pulled back up, the letter goes
 in. A long press that opened the accent menu first doesn't swallow the pull: pulling straight
@@ -1323,13 +1323,24 @@ down closes the callout and flicks the digit (`AccentCatalog`'s options still op
 hold, and sliding left or right still picks one). The letter keeps its own label and place at
 the key's size; the digit sits 10.5 pt below the keycap's top at 10.5 pt and comes down to the
 middle at 20 pt as the letter fades, and with Reduce Motion it takes the letter's place at once
-past half way. Row 1 has to be ten letters: Deutsch (`ü` makes it eleven), Русский,
-Українська and Ελληνικά have none. A docked iPad keeps Settings › Keyboard › Key flicks and
-its own rows; the Duo folded, the floating iPad, the number pad and the dictation bar draw
-the same keys either way. Off, every key is exactly the one it was. Unit tests only
+past half way. On Typr's mechanical keycaps the digit sits in the upper right corner instead.
+Row 1 needs at least ten letters, and only the first ten carry digits: `ü` in Deutsch, `å` in Norsk
+and Svenska, `х` in Русский and `х ї` in Українська have none, nor does any key in Ελληνικά or
+on Dvorak. Split, the letter both halves repeat carries its digit on both. With Swipe typing, a
+stroke longer than a key is a pull only while its whole path is one straight line down
+(`TyprRowOneNumbers.isPull`): at most 18 degrees off the vertical once lifted, bent no more than a
+thumb's arc, and ending before row 3. Any other path swipes its word, even when it shows late.
+Straight back up types the letter. Some short swipes are such a line and type the digit: in English
+"ok" and "uh" are at risk on every phone, depending on where the finger lands, and at 320 pt "ed"
+and "es" too. In Deutsch rows 1 and 2 line up, so "ed", "ik", "ol", "zh", "ws", "rf" and "tg" type
+the digit at every width except on the split Duo. At 320 pt "uhu" types u. A docked iPad keeps Settings › Keyboard › Key flicks and
+its own rows; the floating iPad, the number pad and the dictation bar draw
+the same keys either way. Off, every key is exactly the one it was. Unit tests
 (`KeyboardLayoutTests.testIPhoneRowOneNumbersAreTheTopRowsDigitsOnly`,
-`FullKeyboardEngineTests.testPhoneRowOneNumbers`): no CI compiles the iOS targets, no simulator
-or iPhone run checks the drawing, and the callout-then-pull case is the engine's only.
+`FullKeyboardEngineTests.testPhoneRowOneNumbers`, and `TyprRowOneNumbersTests` for the postures,
+pulls, swipes and the mechanical drawing) run on the simulator (`ios-sim test`), where the drawing
+was also looked at; no physical iPhone run checks it, and the callout-then-pull case is the
+engine's only.
 
 ## Word suggestions (full keyboard)
 

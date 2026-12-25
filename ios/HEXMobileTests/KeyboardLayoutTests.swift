@@ -2482,8 +2482,8 @@ final class KeyboardLayoutTests: XCTestCase {
     }
 
     /// Settings › Labs › Numbers on row 1: an iPhone's top-row letters carry 1 to 0 and nothing
-    /// else does — not rows 2 and 3, not the 123 or #+= pages, and not a language whose row 1
-    /// isn't ten letters (Русский's eleven) — and off, no key flicks at all.
+    /// else does — not rows 2 and 3, not the 123 or #+= pages, and not the letters after the
+    /// tenth (Deutsch's ü) — and off, no key flicks at all.
     func testIPhoneRowOneNumbersAreTheTopRowsDigitsOnly() {
         defer { KeyboardFlicks.onPhone = false }
         XCTAssertNil(KeyboardLayout(width: 402).key(.character("q"))?.flick, "off by default")
@@ -2500,8 +2500,8 @@ final class KeyboardLayoutTests: XCTestCase {
         }
         XCTAssertEqual(rowOne(), "1234567890")
         XCTAssertEqual(rowOne(.french), "1234567890", "AZERTY's ten letters")
-        XCTAssertEqual(rowOne(.german), "", "German's ü makes row 1 eleven keys")
-        XCTAssertEqual(rowOne(.russian), "", "eleven letters on row 1")
+        XCTAssertEqual(rowOne(.german), "1234567890", "the first ten of eleven, none on ü")
+        XCTAssertEqual(rowOne(.russian), "1234567890", "the first ten of eleven")
         XCTAssertEqual(rowOne(.english, layer: .numbers), "")
         XCTAssertEqual(rowOne(.english, layer: .symbols), "")
         XCTAssertEqual(layout.key(.character("w"))?.flick, "2")
