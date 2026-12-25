@@ -63,7 +63,7 @@ extension FullKeyboardView {
     /// changes height, so the host is asked for nothing.
     func syncRowOneNumbers() {
         let on = FullKeyboardSettings().rowOneNumbers
-        guard KeyboardFlicks.onPhone != on else { return }
+        guard KeyboardFlicks.onPhone != on || engine.layout.typrRowOneNumbers != on else { return }
         plane.cancelAllTouches()
         dismissStyleMenu()
         KeyboardFlicks.onPhone = on
