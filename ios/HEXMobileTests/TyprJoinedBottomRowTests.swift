@@ -122,7 +122,7 @@ final class TyprJoinedBottomRowTests: XCTestCase {
             for key in extras {
                 XCTAssertGreaterThanOrEqual(key.frame.width, floor - 0.01, "\(name): \(key.label) no narrower than its floor")
             }
-            let minimum = TyprJoinedBottomRow.minimumUnitWidth(keyWidth: w, gap: unit.typr.minX - unit.space.maxX, typrWidth: unit.typr.width)
+            let minimum = TyprJoinedBottomRow.minimumSpaceKeys * w + (unit.typr.minX - unit.space.maxX) + unit.typr.width
             XCTAssertTrue(
                 unit.frame.width >= minimum - 0.01 || extras.allSatisfy { $0.frame.width <= floor + 0.01 },
                 "\(name): the unit is \(unit.frame.width) pt, its minimum \(minimum) pt"
