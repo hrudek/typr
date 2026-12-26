@@ -9,7 +9,8 @@ Checks (typr-checks.yml): script tests, ShellCheck, actionlint; scope + labels o
 TestFlight (typr-ci.yml): push to dev with changed app inputs → changelog → unsigned archive → sign
   → upload → build record
   manual: upload=true (dev only) or upload=false (archive + sign, any branch*)
-Runner retry (typr-retry.yml): re-runs macOS jobs that never got a runner (5/10/20 min)
+Runner retry (typr-retry.yml): re-runs macOS jobs that never got a runner (5/10/20 min);
+  a run the sync started requests it from its last job, since GitHub sends no workflow_run for it
 Review (typr-review.yml): Claude reviews each PR commit; skipped while CLAUDE_CODE_OAUTH_TOKEN is unset
 Upstream sync (typr-sync.yml): dispatched daily at 04:00 Europe/Berlin by a T3 Code scheduled task (`gh workflow run typr-sync.yml -R hrudek/typr --ref dev`); manual dispatch works too → rebase Typr commits onto upstream dev
   → squash them by feature → Linux checks + overlay check → push dev [skip ci] → disable upstream workflows → start TestFlight

@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+import re
 import sys
 import unittest
 from unittest.mock import patch
@@ -8,6 +10,36 @@ from test_typr import module, REPO as ROOT
 
 capacity = module('typr_capacity', 'retry-capacity.py')
 REPO = 'hrudek/typr'
+BOT = 'github-actions[bot]'
+TESTFLIGHT = (ROOT / '.github/workflows/typr-ci.yml').read_text()
+RETRY = (ROOT / '.github/workflows/typr-retry.yml').read_text()
+
+
+def evaluate(expression, values):
+    for key, value in values.items():
+        expression = expression.replace(key, repr(value))
+    expression = expression.replace('&&', ' and ').replace('||', ' or ')
+    return eval(expression, {'__builtins__': {}},
+                {'always': lambda: True, 'contains': lambda items, item: item in items})
+
+
+def requested_by_run(actor, results):
+    notifier = TESTFLIGHT.split('\n  retry:\n')[1]
+    return evaluate(re.search(r'^    if: (.+)$', notifier, re.M).group(1),
+                    {'github.actor': actor, 'needs.*.result': results})
+
+
+def retry_starts(event_name, actor='', conclusion='failure', path='.github/workflows/typr-ci.yml'):
+    condition = re.search(r'^    if: >-\n(.*?)^    runs-on:', RETRY, re.M | re.S).group(1)
+    return evaluate(' '.join(condition.split()), {
+        'github.event_name': event_name,
+        'github.event.workflow_run.conclusion': conclusion,
+        'github.event.workflow_run.actor.login': actor,
+        'github.event.workflow_run.repository.full_name': REPO,
+        'github.event.workflow_run.head_repository.full_name': REPO,
+        'github.event.workflow_run.path': path,
+        'github.repository': REPO,
+    })
 
 
 class CapacityTests(unittest.TestCase):
@@ -127,6 +159,62 @@ class CapacityTests(unittest.TestCase):
             same.assert_not_called()
         with patch.object(capacity, 'api', return_value={'commit': {'sha': self.run['head_sha']}}):
             self.assertTrue(capacity.current_source(REPO, self.run))
+
+    def test_dispatched_run_is_retried_once_it_completes(self):
+        run = {**self.run, 'event': 'workflow_dispatch'}
+        running = {**run, 'status': 'in_progress', 'conclusion': None}
+        with patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO, 'SOURCE_RUN_ID': '42'}), \
+                patch.object(capacity, 'api', side_effect=[running, running, run, run, None]) as api, \
+                patch.object(capacity, 'pages', side_effect=[[self.job], self.annotations]), \
+                patch.object(capacity, 'current_source', return_value=True), \
+                patch.object(capacity.time, 'sleep') as sleep, patch.object(capacity, 'report'):
+            capacity.main()
+            self.assertEqual([call.args[0] for call in sleep.call_args_list],
+                             [capacity.COMPLETION_INTERVAL] * 2 + [300])
+            self.assertEqual(api.call_args.args, (REPO, 'actions/jobs/9/rerun'))
+
+    def test_run_that_never_completes_is_not_retried(self):
+        with patch.object(capacity, 'api', return_value={**self.run, 'status': 'in_progress'}), \
+                patch.object(capacity, 'pages') as pages, \
+                patch.object(capacity.time, 'sleep') as sleep, patch.object(capacity, 'report'):
+            capacity.retry(REPO, '42')
+            pages.assert_not_called()
+            self.assertEqual(sleep.call_count, capacity.COMPLETION_POLLS)
+
+    def test_completion_wait_and_longest_backoff_fit_the_job_timeout(self):
+        timeout = int(re.search(r'timeout-minutes: (\d+)', RETRY).group(1)) * 60
+        self.assertLess(capacity.COMPLETION_POLLS * capacity.COMPLETION_INTERVAL
+                        + max(capacity.DELAYS), timeout)
+
+    def test_invalid_dispatched_run_id_is_rejected(self):
+        for run_id in ('', '0', '42/cancel', '42 '):
+            with self.subTest(run_id=run_id), patch.object(capacity, 'api') as api, \
+                    patch.dict(os.environ, {'GITHUB_REPOSITORY': REPO, 'SOURCE_RUN_ID': run_id}):
+                self.assertRaises(ValueError, capacity.main)
+                api.assert_not_called()
+
+    def test_each_failed_run_reaches_the_retry_exactly_once(self):
+        for actor in (BOT, 'hrudek'):
+            for result in ('cancelled', 'failure'):
+                with self.subTest(actor=actor, result=result):
+                    requested = requested_by_run(actor, ['success', result, 'skipped'])
+                    self.assertEqual(requested, actor == BOT)
+                    self.assertNotEqual(requested, retry_starts('workflow_run', actor))
+        self.assertFalse(requested_by_run(BOT, ['success', 'skipped']))
+        self.assertTrue(retry_starts('workflow_dispatch'))
+        self.assertFalse(retry_starts('workflow_run', 'hrudek', conclusion='success'))
+        self.assertFalse(retry_starts('workflow_run', 'hrudek', path='.github/workflows/typr-sync.yml'))
+
+    def test_testflight_requests_the_retry_from_linux_after_every_job(self):
+        jobs = TESTFLIGHT.split('\njobs:\n')[1]
+        notifier = jobs.split('\n  retry:\n')[1]
+        needs = re.search(r'^    needs: \[(.+)\]$', notifier, re.M).group(1).split(', ')
+        self.assertEqual(needs + ['retry'], re.findall(r'^  ([\w-]+):$', jobs, re.M))
+        self.assertIn('    runs-on: ubuntu-latest\n', notifier)
+        self.assertIn('      actions: write\n', notifier)
+        self.assertIn('gh workflow run typr-retry.yml --ref dev -f run_id="$GITHUB_RUN_ID"', notifier)
+        self.assertIn('SOURCE_RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}', RETRY)
+        self.assertIn('group: typr-runner-retry-${{ inputs.run_id || github.event.workflow_run.id }}', RETRY)
 
     def test_pagination(self):
         with patch.object(capacity, 'api', side_effect=[{'jobs': list(range(100))}, {'jobs': [100]}]):

@@ -10,6 +10,8 @@ from urllib.parse import quote
 
 WORKFLOW = '.github/workflows/typr-ci.yml'
 DELAYS = (300, 600, 1200)
+COMPLETION_POLLS = 12
+COMPLETION_INTERVAL = 10
 HOSTED_MACOS_LABELS = ('macos-', 'xcode-')
 CAPACITY_ERROR = 'The job was not acquired by Runner of type hosted even after multiple attempts'
 
@@ -84,8 +86,18 @@ def report(message):
             summary.write(message + '\n')
 
 
-def retry(repo, run_id):
+def finished_run(repo, run_id):
     run = api(repo, f'actions/runs/{run_id}')
+    for _ in range(COMPLETION_POLLS):
+        if run['status'] == 'completed':
+            break
+        time.sleep(COMPLETION_INTERVAL)
+        run = api(repo, f'actions/runs/{run_id}')
+    return run
+
+
+def retry(repo, run_id):
+    run = finished_run(repo, run_id)
     if not eligible_run(run, repo):
         report('No capacity retry: unrelated run, not failed, or retry budget exhausted.')
         return
