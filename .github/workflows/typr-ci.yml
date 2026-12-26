@@ -295,3 +295,18 @@ jobs:
           path: ${{ runner.temp }}/changelog/record.json
           if-no-files-found: error
           retention-days: 90
+
+  retry:
+    name: Request runner retry
+    needs: [decide, changelog, build, sign, record]
+    if: always() && github.actor == 'github-actions[bot]' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Dispatch the runner retry for this run
+        run: gh workflow run typr-retry.yml --ref dev -f run_id="$GITHUB_RUN_ID"
